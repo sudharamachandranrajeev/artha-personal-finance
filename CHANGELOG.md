@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- AI help (optional, Settings → AI help): choose no AI, a local Ollama model, or Claude with your
+  own key, per device. Claude shows exactly what will be sent and waits for Send. AI only
+  suggests; you apply and can undo.
+- Check my books: exact checks for broken entries, the trial balance, statement mismatches
+  (graded by size, age and kind) and missing exchange rates, with leads for each gap: an entry the
+  size of the gap, a payment recorded twice, or one dated just after the statement. AI can explain
+  the findings and point to entries.
+- Month-end list: review queue empty, a statement balance in the last 35 days for each bank and
+  card account, books add up.
+- Suggest with AI (To review): category suggestions to tick and apply, with Undo.
+- Suggest rules with AI (Rules): proposed rules are kept only when your past filing backs them.
+- Add from words (Transactions): a sentence fills the new-transaction form; nothing saves until Save.
+- Ask AI (Import → Columns): AI says which CSV column holds what for unusual files; the normal
+  reader and review still check every row.
+
 ## 0.2.0-beta.17
 
 - Windows: builds again with the newest Visual Studio compiler. 0.2.0-beta.16 was never

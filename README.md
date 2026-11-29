@@ -46,6 +46,11 @@ bank's own records too.
   safety-first plan, plus live UK interest and inflation rates. You can switch the news off.
 - 🤖 **Ask Artha** (optional) – ask a money question and get a short answer from Claude, using your
   own Anthropic key. It sees rounded figures only, never names.
+- 🧮 **AI help with the books** (optional, off until you choose) – **Check my books** finds why an
+  account does not match its statement, a month-end list keeps you on track, and AI can suggest
+  categories and rules, read odd CSV files, or fill a new transaction from a sentence such as
+  "paid £42.50 at Tesco from Monzo yesterday". AI only suggests: you approve every change, and you
+  can undo it.
 - 📊 **Proper reports** – balance sheet, income statement and trial balance.
 - 🔒 **Private by design** – data is encrypted on the device. Sync is optional, and the server
   only ever holds scrambled data.
@@ -219,6 +224,22 @@ Uninstalling on Linux or Windows leaves it in place.
 </details>
 
 <details>
+<summary><b>How does the AI help with my books, and what does it see?</b></summary>
+
+Open **Settings → AI help** and pick one:
+
+- **No AI help** – the default. **Check my books** and the month-end list still work; they are
+  plain arithmetic.
+- **Local model (Ollama)** – free and private. Install [Ollama](https://ollama.com), run
+  `ollama pull llama3.1`, then pick this. Your data stays on your own computer or home network.
+- **Claude** – uses your own Anthropic key (billed to you). Before anything is sent, Artha shows
+  you exactly what will go, and nothing leaves until you tap **Send**.
+
+Either way, AI never changes your books by itself. It suggests; you tick what you agree with and
+tap Apply, and each change can be undone. If one choice stops working, switch to the other.
+</details>
+
+<details>
 <summary><b>Does Ask Artha cost money?</b></summary>
 
 It uses your own Anthropic API key, so questions are billed to your Anthropic account. The key
@@ -247,6 +268,9 @@ scripts/make-icons.sh                                                 # app icon
   For development, run `scripts/run-local-server.sh`.
 - CI runs everything on each push. A `v*` tag builds, smoke-tests and publishes the Android,
   Windows and Linux builds (`.github/workflows/release.yml`).
+- Optional AI help lives in `lib/modules/finance/ai/`: one `AiProvider` interface with Ollama and
+  Claude behind it, exact checks first, and every AI answer validated against the ledger before
+  the user sees it. Tests: `test/ai_test.dart`, `test/ai_ui_test.dart`.
 - Changes per version: [CHANGELOG.md](CHANGELOG.md). Design notes: [docs/](docs/).
 
 </details>

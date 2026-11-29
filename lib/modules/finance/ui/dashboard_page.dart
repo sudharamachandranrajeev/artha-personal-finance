@@ -9,6 +9,7 @@ import '../../../ui/theme.dart';
 import '../insights/forecast.dart';
 import '../insights/insights.dart' show Metrics, Recurring;
 import 'accounts_page.dart';
+import 'books_check_page.dart';
 import 'budgets_page.dart';
 import 'charts.dart';
 import 'common.dart';
@@ -123,6 +124,10 @@ class DashboardPage extends ConsumerWidget {
                         leading: Icon(Status.critical.icon, color: Status.critical.color),
                         title: Text('${d.integrity.length} entries fail the integrity check'),
                         subtitle: const Text('See Reports > Checks. Do not rely on totals until fixed.'),
+                        trailing: TextButton(
+                          onPressed: () => openBooksCheck(context),
+                          child: const Text('Check'),
+                        ),
                       ),
                     ),
                   ),
@@ -386,6 +391,12 @@ class DashboardPage extends ConsumerWidget {
                   SectionCard(
                     title: 'Statement tally',
                     hint: 'card.tally',
+                    trailing: d.tally.every((t) => t.tallied)
+                        ? null
+                        : TextButton(
+                            onPressed: () => openBooksCheck(context),
+                            child: const Text('Check my books'),
+                          ),
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Column(
                       children: [

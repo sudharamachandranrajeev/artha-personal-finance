@@ -13,8 +13,8 @@ import 'ai_provider.dart';
 
 enum Severity { info, warning, problem }
 
-class Finding {
-  const Finding(this.severity, this.title, {this.accountId, this.date, this.entryIds = const []});
+class BooksFinding {
+  const BooksFinding(this.severity, this.title, {this.accountId, this.date, this.entryIds = const []});
   final Severity severity;
   final String title;
   final String? accountId;
@@ -49,12 +49,12 @@ Severity tallySeverity(TallyRow row, String asOf) {
 /// Checks that need no AI: broken entries, an unbalanced trial balance,
 /// accounts that do not match their latest statement, missing FX rates.
 /// Worst first.
-Future<List<Finding>> booksFindings(Reports r, String asOf) async {
-  final out = <Finding>[];
+Future<List<BooksFinding>> booksFindings(Reports r, String asOf) async {
+  final out = <BooksFinding>[];
   final broken = await r.integrityProblems();
   if (broken.isNotEmpty) {
     out.add(
-      Finding(
+      BooksFinding(
         Severity.problem,
         '${broken.length} ${broken.length == 1 ? 'entry breaks' : 'entries break'} double entry',
         entryIds: broken,
@@ -65,7 +65,10 @@ Future<List<Finding>> booksFindings(Reports r, String asOf) async {
   for (final c in tb.currencies) {
     if (tb.debits(c) != tb.credits(c)) {
       out.add(
-        Finding(Severity.problem, 'Trial balance in $c is off by ${_money(tb.debits(c) - tb.credits(c), c)}'),
+        BooksFinding(
+          Severity.problem,
+          'Trial balance in $c is off by ${_money(tb.debits(c) - tb.credits(c), c)}',
+        ),
       );
     }
   }
@@ -73,7 +76,7 @@ Future<List<Finding>> booksFindings(Reports r, String asOf) async {
     if (t.tallied) continue;
     final code = t.account.commodityId;
     out.add(
-      Finding(
+      BooksFinding(
         tallySeverity(t, asOf),
         '${t.account.name} is ${_money(t.difference.abs(), code)} '
         '${t.difference > 0 ? 'above' : 'below'} its statement of ${t.date}',
@@ -84,7 +87,9 @@ Future<List<Finding>> booksFindings(Reports r, String asOf) async {
   }
   final missing = (await r.balanceSheet(asOf)).missingRates;
   if (missing.isNotEmpty) {
-    out.add(Finding(Severity.warning, 'No exchange rate for ${missing.join(', ')}: totals leave them out'));
+    out.add(
+      BooksFinding(Severity.warning, 'No exchange rate for ${missing.join(', ')}: totals leave them out'),
+    );
   }
   out.sort((a, b) => b.severity.index.compareTo(a.severity.index));
   return out;
@@ -99,7 +104,7 @@ const briefMaxLines = 80;
 /// so suggestions naming any other id can be dropped.
 Future<({String text, Set<String> entryIds})> booksBrief(
   Reports r,
-  List<Finding> findings,
+  List<BooksFinding> findings,
   String asOf,
 ) async {
   final ids = <String>{};
@@ -218,7 +223,7 @@ BooksReview parseBooksReview(Map<String, Object?> json, int findings, Set<String
 /// Sends [brief] (already approved by the user when the provider needs it).
 Future<BooksReview> reviewBooks(
   AiProvider ai,
-  List<Finding> findings,
+  List<BooksFinding> findings,
   ({String text, Set<String> entryIds}) brief,
 ) async {
   final json = await ai.json(system: booksSystem, user: brief.text, schema: booksSchema);

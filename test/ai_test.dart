@@ -5,6 +5,7 @@ import 'package:artha/modules/finance/ai/ai_provider.dart';
 import 'package:artha/modules/finance/ai/books_check.dart';
 import 'package:artha/modules/finance/ai/categorise.dart';
 import 'package:artha/modules/finance/ai/draft_entry.dart';
+import 'package:artha/modules/finance/ai/rule_suggest.dart';
 import 'package:artha/modules/finance/domain/accounting.dart';
 import 'package:artha/modules/finance/domain/ledger.dart';
 import 'package:artha/modules/finance/insights/assistant.dart';
@@ -353,6 +354,70 @@ void main() {
       expect([d.accountId, d.otherId, d.date, d.amount], [null, null, null, null]);
       final t = parseDraft({'kind': 'transfer', 'account_id': 'bank', 'other_id': 'bank'}, accounts);
       expect((t.kind, t.accountId, t.otherId), (DraftKind.transfer, 'bank', null));
+    });
+  });
+
+  group('rule suggestions', () {
+    late AppDatabase db;
+    late Ledger ledger;
+    setUp(() async {
+      db = await openTestDatabase();
+      ledger = Ledger(await Store.open(db));
+      await ledger.seedDefaults('GBP');
+    });
+    tearDown(() => db.close());
+
+    test('only rules the past filing backs survive; undo removes them', () async {
+      final bank = await ledger.saveAccount(name: 'Current', subtype: 'current', commodityId: 'GBP');
+      Future<void> spend(String payee, String category) => ledger.saveEntry(
+        simpleEntry(
+          date: '2026-11-02',
+          currency: 'GBP',
+          accountId: bank,
+          categoryId: category,
+          amount: 1000,
+          payee: payee,
+        ),
+      );
+      await spend('TESCO STORES 2041', 'cat.groceries');
+      await spend('TESCO STORES 3310', 'cat.groceries');
+      await spend('AMAZON MKTP', 'cat.groceries');
+      await spend('AMAZON PRIME', 'cat.entertainment');
+      await spend('PRET A MANGER', 'cat.eating_out');
+
+      final groups = await filedGroups(ledger);
+      expect(groups.length, 5);
+      const categories = [
+        CategoryOption('cat.groceries', 'Groceries', 'expense'),
+        CategoryOption('cat.eating_out', 'Eating out', 'expense'),
+        CategoryOption('cat.entertainment', 'Entertainment', 'expense'),
+      ];
+      final advice = parseRuleAdvice(
+        {
+          'items': [
+            {'pattern': 'tesco', 'category_id': 'cat.groceries', 'payee': 'Tesco', 'reason': 'supermarket'},
+            {'pattern': 'TESCO', 'category_id': 'cat.groceries', 'payee': '', 'reason': 'duplicate'},
+            // Half the AMAZON entries are filed elsewhere.
+            {'pattern': 'AMAZON', 'category_id': 'cat.groceries', 'payee': '', 'reason': 'shop'},
+            // Only one entry to learn from.
+            {'pattern': 'PRET', 'category_id': 'cat.eating_out', 'payee': '', 'reason': 'cafe'},
+            {'pattern': 'X', 'category_id': 'cat.groceries', 'payee': '', 'reason': 'too short'},
+            {'pattern': 'TESCO STORES', 'category_id': 'cat.nope', 'payee': '', 'reason': 'unknown'},
+          ],
+        },
+        groups,
+        categories,
+        const [],
+      );
+      expect([for (final a in advice) (a.pattern, a.payee, a.matched)], [('tesco', 'Tesco', 2)]);
+      expect(ruleBrief(groups, categories), contains('TESCO STORES 2041 | cat.groceries | 1'));
+
+      final r = await applyRuleAdvice(ledger, advice);
+      expect(r.added, 1);
+      final rules = await ledger.categoryRules();
+      expect(uncovered(groups, rules).map((g) => g.text), isNot(contains('TESCO STORES 2041')));
+      await r.undo();
+      expect(await ledger.rules(), isEmpty);
     });
   });
 }

@@ -122,9 +122,7 @@ void main() {
     );
 
     await app.go('Transactions');
-    await app.tap(
-      find.byWidgetPredicate((w) => w is IconButton && (w.tooltip ?? '').startsWith('Add from words')),
-    );
+    await app.tap(_iconButton('Add from words'));
     await tester.enterText(find.byType(TextField).last, 'paid 42.50 at tesco from monzo');
     await app.tapText('Fill the form');
     expect(find.text('New transaction'), findsOneWidget);
@@ -136,7 +134,56 @@ void main() {
     expect(entries!.single.payee, 'Tesco');
     await app.close();
   });
+
+  testWidgets('AI rule suggestions are added only when chosen, and undo', (tester) async {
+    final app = AppHarness(tester)..desktop();
+    await app.open(
+      seed: (ledger) async {
+        await ledger.setUp('GBP');
+        final bank = await ledger.saveAccount(name: 'Monzo', subtype: 'current', commodityId: 'GBP');
+        for (final n in ['2041', '3310']) {
+          await ledger.saveEntry(
+            simpleEntry(
+              date: today(),
+              currency: 'GBP',
+              accountId: bank,
+              categoryId: 'cat.groceries',
+              amount: 1000,
+              payee: 'TESCO STORES $n',
+            ),
+          );
+        }
+      },
+    );
+    await app.run(
+      overrides: [
+        aiProviderProvider.overrideWith(
+          (_) async => _FakeAi({
+            'items': [
+              {'pattern': 'TESCO', 'category_id': 'cat.groceries', 'payee': 'Tesco', 'reason': 'supermarket'},
+            ],
+          }),
+        ),
+      ],
+    );
+
+    await app.go('Import');
+    await app.tap(_iconButton('Rules'));
+    await app.tap(_iconButton('Suggest rules with AI'));
+    expect(find.textContaining('Matches 2 past entries'), findsOneWidget);
+    await app.tapText('Add 1');
+    expect(find.text('Added 1 rule'), findsOneWidget);
+    expect(find.text('“TESCO”'), findsOneWidget);
+
+    await app.tapText('Undo');
+    expect(find.text('No rules yet'), findsOneWidget);
+    await app.close();
+  });
 }
+
+/// Hint tooltips add text after the label, so match the start.
+Finder _iconButton(String label) =>
+    find.byWidgetPredicate((w) => w is IconButton && (w.tooltip ?? '').startsWith(label));
 
 class _FakeAi implements AiProvider {
   _FakeAi(this.answer);

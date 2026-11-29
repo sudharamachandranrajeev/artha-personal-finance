@@ -73,16 +73,17 @@ void main() {
         at(40, 145, '13/10/2026'),
         at(120, 145, 'FUEL STATION'),
         right(560, 145, '2,500.00'),
-        at(40, 160, '14/10/2026'),
+        at(40, 160, '14-Oct-2026'),
         at(120, 160, 'ONLINE STORE REFUND'),
         right(560, 160, '499.00 Cr'),
-        at(40, 175, '15/10/2026'),
+        at(40, 175, '15-Oct-26'),
         at(120, 175, 'RESTAURANT'),
         right(560, 175, '1,20,000.00'),
       ],
     ]);
     expect(st.isCard, isTrue);
     expect(amounts(st), [-250000, 49900, -12000000]);
+    expect([for (final l in st.lines) l.date], ['2026-10-13', '2026-10-14', '2026-10-15']);
   });
 
   test('European account: 1.234,56 amounts, dd.mm.yyyy dates', () async {

@@ -181,7 +181,7 @@ int? _monthOf(String s) {
 }
 
 /// A date at the start of [words]: "01 Oct 2026", "1 Oct 26", "1 Oct",
-/// "01Oct26", "01/10/2026". Returns how many words it used.
+/// "01Oct26", "13-Oct-2026", "01/10/2026". Returns how many words it used.
 ({int day, int month, int? year, int used})? _dateAt(List<String> words, {bool monthFirst = false}) {
   if (words.isEmpty) return null;
   final w0 = words[0];
@@ -190,7 +190,7 @@ int? _monthOf(String s) {
     final a = int.parse(m[1]!), b = int.parse(m[2]!);
     return (day: monthFirst ? b : a, month: monthFirst ? a : b, year: _fullYear(m[3]!), used: 1);
   }
-  m = RegExp(r'^(\d{1,2})([A-Za-z]{3,9})(\d{2,4})?$').firstMatch(w0);
+  m = RegExp(r'^(\d{1,2})[-/.]?([A-Za-z]{3,9})\.?(?:[-/.]?(\d{2,4}))?$').firstMatch(w0);
   if (m != null && _monthOf(m[2]!) != null) {
     return (
       day: int.parse(m[1]!),

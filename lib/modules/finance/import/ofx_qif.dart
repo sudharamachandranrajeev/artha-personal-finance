@@ -1,5 +1,3 @@
-import 'package:brahma_core/brahma_core.dart';
-
 import 'csv_statement.dart' show orderLines;
 import 'statement.dart';
 
@@ -105,19 +103,6 @@ String _unescape(String s) => s
     .replaceAll('&gt;', '>')
     .replaceAll('&quot;', '"')
     .replaceAll('&apos;', "'");
-
-/// The QIF dates read both day-first and month-first: the caller must ask
-/// the user and read the file again with the chosen order.
-class AmbiguousDatesException implements Exception, UserFacingError {
-  AmbiguousDatesException(this.sample);
-
-  /// A date from the file whose two readings differ, as written.
-  final String sample;
-  @override
-  String get message => 'Is $sample day-first or month-first?';
-  @override
-  String toString() => message;
-}
 
 /// Quicken Interchange Format. Day/month order is detected over the whole
 /// file because QIF never says which it uses; when the dates fit both,

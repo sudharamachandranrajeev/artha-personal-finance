@@ -40,12 +40,47 @@ const ukBanks = [
 enum _Col { date, description, out, inn, amount, balance }
 
 const _labels = <_Col, List<String>>{
-  _Col.out: ['paid out', 'money out', 'payments out', 'withdrawals', 'withdrawn', 'debits', 'debit', 'out'],
-  _Col.inn: ['paid in', 'money in', 'payments in', 'deposits', 'credits', 'credit', 'in'],
-  _Col.balance: ['balance'],
+  _Col.out: [
+    'paid out',
+    'money out',
+    'payments out',
+    'withdrawal amt',
+    'withdrawal amount',
+    'debit amount',
+    'withdrawals',
+    'withdrawal',
+    'withdrawn',
+    'debits',
+    'debit',
+    'out',
+  ],
+  _Col.inn: [
+    'paid in',
+    'money in',
+    'payments in',
+    'deposit amt',
+    'deposit amount',
+    'credit amount',
+    'deposits',
+    'deposit',
+    'credits',
+    'credit',
+    'in',
+  ],
+  _Col.balance: ['closing balance', 'balance'],
   _Col.amount: ['amount'],
-  _Col.description: ['description', 'details', 'transaction', 'particulars', 'payee', 'merchant'],
-  _Col.date: ['date'],
+  _Col.description: [
+    'description',
+    'transaction details',
+    'details',
+    'narration',
+    'transaction',
+    'particulars',
+    'remarks',
+    'payee',
+    'merchant',
+  ],
+  _Col.date: ['txn date', 'tran date', 'transaction date', 'date'],
 };
 
 // Words that sit in heading rows beside the labels, such as Lloyds' "Card
@@ -60,6 +95,19 @@ const _headingFiller = {
   'reference',
   'ref',
   'type',
+  // Indian layouts: "Chq./Ref.No.", "Value Dt", "Amount (in Rs.)".
+  'chq',
+  'chq ref no',
+  'cheque',
+  'no',
+  'value',
+  'value dt',
+  'dt',
+  'amt',
+  'in',
+  'rs',
+  'inr',
+  'value date',
 };
 
 class _Column {
@@ -134,11 +182,14 @@ int? _monthOf(String s) {
 
 /// A date at the start of [words]: "01 Oct 2026", "1 Oct 26", "1 Oct",
 /// "01Oct26", "01/10/2026". Returns how many words it used.
-({int day, int month, int? year, int used})? _dateAt(List<String> words) {
+({int day, int month, int? year, int used})? _dateAt(List<String> words, {bool monthFirst = false}) {
   if (words.isEmpty) return null;
   final w0 = words[0];
   var m = RegExp(r'^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$').firstMatch(w0);
-  if (m != null) return (day: int.parse(m[1]!), month: int.parse(m[2]!), year: _fullYear(m[3]!), used: 1);
+  if (m != null) {
+    final a = int.parse(m[1]!), b = int.parse(m[2]!);
+    return (day: monthFirst ? b : a, month: monthFirst ? a : b, year: _fullYear(m[3]!), used: 1);
+  }
   m = RegExp(r'^(\d{1,2})([A-Za-z]{3,9})(\d{2,4})?$').firstMatch(w0);
   if (m != null && _monthOf(m[2]!) != null) {
     return (
@@ -164,6 +215,27 @@ int? _monthOf(String s) {
     }
   }
   return null;
+}
+
+/// Whether numeric dates in this statement are month-first (03/14/2026).
+/// Decided from every numeric date in the text, period lines included, so
+/// one day above 12 settles it. With none, a statement in pounds, rupees or
+/// euros is day-first (as banks there print); anything else is asked.
+bool _monthFirst(List<PdfLine> lines, DateOrder? order) {
+  if (order != null) return order == DateOrder.mdy;
+  var dayFirst = false, monthFirst = false;
+  String? sample;
+  final all = lines.map((l) => l.text).join('\n');
+  for (final m in RegExp(r'\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})\b').allMatches(all)) {
+    final a = int.parse(m[1]!), b = int.parse(m[2]!);
+    if (a > 12 && b <= 12) dayFirst = true;
+    if (b > 12 && a <= 12) monthFirst = true;
+    if (a <= 12 && b <= 12 && a != b) sample ??= m[0];
+  }
+  if (dayFirst || monthFirst) return monthFirst && !dayFirst;
+  if (sample == null) return false;
+  if (RegExp(r'£|₹|€|\bGBP\b|\bINR\b|\bEUR\b|\bRs\.?\s?\d', caseSensitive: false).hasMatch(all)) return false;
+  throw AmbiguousDatesException(sample);
 }
 
 int _fullYear(String y) => y.length == 2 ? 2000 + int.parse(y) : int.parse(y);
@@ -228,7 +300,13 @@ _Summary _summarise(List<PdfLine> lines, Set<PdfLine> rows, int scale) {
       break;
     }
   }
-  s.isCard = lower.contains('credit limit') || lower.contains('minimum payment');
+  s.isCard =
+      lower.contains('credit limit') ||
+      lower.contains('minimum payment') ||
+      lower.contains('minimum amount due') ||
+      lower.contains('total amount due') ||
+      lower.contains('payment due date') ||
+      RegExp(r'credit card (no|number)').hasMatch(lower);
   final sort =
       RegExp(
         r'sort\s*code[:\s]*(\d{2})\s*[- ]\s*(\d{2})\s*[- ]\s*(\d{2})',
@@ -327,10 +405,18 @@ List<_Column>? _header(PdfLine line) {
         var ok = true;
         for (var j = 0; j < parts.length; j++) {
           if (norms[i + j] != parts[j]) ok = false;
+          // A label's words sit in one heading cell: "of transaction | Date
+          // entered" is two cells, not "transaction date".
+          if (j > 0 && words[i + j].left - words[i + j - 1].right > words[i + j].height) ok = false;
         }
         if (!ok) continue;
-        // A bare "in"/"out" counts only as a heading of its own.
-        if (parts.length == 1 && (label == 'in' || label == 'out') && words.length > 8) continue;
+        // A bare "in"/"out" counts only as a heading of its own, never inside
+        // "Amount (in Rs.)".
+        if (parts.length == 1 &&
+            (label == 'in' || label == 'out') &&
+            (words.length > 8 || words[i].text.startsWith('(') || (i > 0 && norms[i - 1] == 'amount'))) {
+          continue;
+        }
         for (var j = 0; j < parts.length; j++) {
           used.add(i + j);
         }
@@ -367,8 +453,9 @@ class _Row {
 
 /// Parses a PDF statement's lines. Throws [StatementFormatException] when no
 /// transaction table can be found.
-ParsedStatement parsePdfStatement(List<PdfLine> lines, {int scale = 2}) {
+ParsedStatement parsePdfStatement(List<PdfLine> lines, {int scale = 2, DateOrder? order}) {
   if (scale != 2) throw StatementFormatException('PDF statements are read in currencies with pence or cents');
+  final monthFirst = _monthFirst(lines, order);
   // Lines under a table heading on the same page.
   final tableRows = <PdfLine>{};
   int? headerPage;
@@ -453,9 +540,9 @@ ParsedStatement parsePdfStatement(List<PdfLine> lines, {int scale = 2}) {
       for (final w in words)
         if (w.left >= dateStart && w.left < dateLimit) w.text,
     ];
-    final date = _dateAt(dateWords);
+    final date = _dateAt(dateWords, monthFirst: monthFirst);
     // A second date (when the bank entered it) is not description text.
-    final second = date == null ? null : _dateAt(dateWords.sublist(date.used));
+    final second = date == null ? null : _dateAt(dateWords.sublist(date.used), monthFirst: monthFirst);
     final skip = date == null ? 0 : date.used + (second?.used ?? 0);
     final amounts = <_Col, ({int value, bool? credit})>{};
     final text = <String>[];

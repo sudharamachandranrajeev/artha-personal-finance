@@ -47,6 +47,10 @@ const arthaHints = <String, String>{
   'insights.useful': 'Keep insights like this one higher up.',
   'insights.dismiss': 'Hide this one and show fewer like it.',
   'settings.world': 'Public downloads only: Bank Rate, inflation and news headlines.',
+  'tx.words': 'Describe a transaction in your own words; AI fills the form for you to check.',
+  'books.monthEnd':
+      'A short list to finish each month with: review, record statement balances, check the books.',
+  'settings.ai': 'Optional help explaining problems in your books. Pick a local model or Claude.',
   'settings.assistant': 'Optional. Uses your own Anthropic API key, kept in the system keychain.',
   'insights.ask': 'Ask a money question; answers use the web and your own Anthropic key.',
   'insights.remember': 'Tell Artha about a goal or a coming cost so suggestions fit.',

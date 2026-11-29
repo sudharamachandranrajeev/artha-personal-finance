@@ -5,6 +5,7 @@ import 'package:artha/modules/finance/domain/ledger.dart';
 import 'package:brahma_core/brahma_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
@@ -34,13 +35,15 @@ class AppHarness {
     });
   }
 
-  Future<void> run() async {
+  /// [overrides] add to the standard ones, e.g. a fake AI provider.
+  Future<void> run({List<Override> overrides = const []}) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           ...arthaOverrides(session),
           // No real device checks: on Windows they start PowerShell with a timeout timer.
           deviceFactsProvider.overrideWith((_) async => const DeviceFacts()),
+          ...overrides,
         ],
         retry: (_, _) => null,
         child: const ArthaApp(),

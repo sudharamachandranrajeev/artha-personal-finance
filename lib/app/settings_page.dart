@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../modules/finance/domain/ledger.dart' show basePrefKey;
 import '../modules/finance/insights/assistant.dart' show assistantKeyName;
 import '../modules/finance/ui/assistant_page.dart' show askForKey, assistantKeyProvider;
+import '../modules/finance/ui/books_check_page.dart' show AiSettingsCard;
 import '../modules/finance/ui/common.dart';
 import '../ui/theme.dart';
 import 'appearance.dart';
@@ -136,10 +137,11 @@ class SettingsPage extends ConsumerWidget {
             ),
           ),
         ),
+        const AiSettingsCard(),
         const AppLockCard(),
         const SyncCard(),
         const SecurityCard(
-          network: 'Nothing leaves the device unless you sign in to sync, fetch exchange rates, news and rates, or ask a question with your own key.',
+          network: 'Nothing leaves the device unless you sign in to sync, fetch exchange rates, news and rates, ask a question with your own key, or send a books check you approved to Claude.',
         ),
         const AboutCard(description: 'Personal finance and investments.'),
       ],

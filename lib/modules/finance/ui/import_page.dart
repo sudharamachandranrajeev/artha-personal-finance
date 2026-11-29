@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
 import '../../../db/database.dart';
+import '../ai/csv_map.dart';
 import '../domain/accounting.dart';
 import '../domain/ledger.dart';
 import '../import/csv_statement.dart';
@@ -18,6 +19,7 @@ import '../import/pdf_text.dart';
 import '../import/statement.dart';
 import '../insights/categorizer.dart';
 import 'accounts_page.dart';
+import 'books_check_page.dart' show aiProviderProvider, approveSend, askWithProgress;
 import 'common.dart';
 import 'rules_page.dart';
 
@@ -153,7 +155,14 @@ class _ImportPageState extends ConsumerState<ImportPage> {
           mapping = CsvMapping.guess(rows);
         }
         if (mapping == null) {
-          throw StatementFormatException('Could not find a date column. Is this a bank statement?');
+          if (await ref.read(aiProviderProvider.future) == null) {
+            throw StatementFormatException(
+              'Could not find a date column. Is this a bank statement? '
+              'Turning on AI help in Settings lets Artha read unusual layouts.',
+            );
+          }
+          await _aiColumns(rows);
+          return;
         }
         setState(() {
           _csv = rows;
@@ -161,6 +170,34 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         });
       }
     });
+  }
+
+  /// Asks the AI provider which column holds what. The answer only fills
+  /// the Columns card; the user checks it and taps Read statement.
+  Future<void> _aiColumns(List<List<String>> rows) async {
+    final ai = await ref.read(aiProviderProvider.future);
+    if (!mounted) return;
+    if (ai == null) return showMessage(context, 'Turn on AI help in Settings first.');
+    final brief = csvMapBrief(rows);
+    if (ai.needsApproval && !await approveSend(context, ai, brief)) return;
+    if (!mounted) return;
+    final CsvMapping? mapping;
+    try {
+      mapping = await askWithProgress(context, ai, () => csvMapFromAi(ai, rows, brief));
+    } catch (e) {
+      if (mounted) showError(context, e);
+      return;
+    }
+    if (!mounted) return;
+    if (mapping == null) {
+      return showMessage(context, '${ai.label} could not find the date and amount columns either.');
+    }
+    setState(() {
+      _csv = rows;
+      _mapping = mapping;
+      _plan = null;
+    });
+    showMessage(context, 'Columns filled in by ${ai.label}. Check them, then tap Read statement.');
   }
 
   Future<void> _applyCsv() async {
@@ -347,7 +384,18 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Check that Artha read the columns right. It remembers this for the account.'),
+          Row(
+            children: [
+              const Expanded(
+                child: Text('Check that Artha read the columns right. It remembers this for the account.'),
+              ),
+              TextButton.icon(
+                onPressed: _busy ? null : () => _aiColumns(rows),
+                icon: const Icon(Icons.auto_awesome_outlined),
+                label: const Text('Ask AI'),
+              ),
+            ],
+          ),
           const SizedBox(height: 12),
           Wrap(
             spacing: 12,

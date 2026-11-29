@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../db/database.dart';
 import '../domain/ledger.dart';
+import 'ai_rules_page.dart';
 import 'common.dart';
 
 /// Rules: text to look for, the category it files into and/or the payee name
@@ -20,6 +21,11 @@ class RulesPage extends ConsumerWidget {
       title: 'Rules',
       banner: 'page.rules',
       actions: [
+        IconButton(
+          tooltip: 'Suggest rules with AI',
+          icon: const Icon(Icons.auto_awesome_outlined),
+          onPressed: () => openAiRules(context, ref),
+        ),
         IconButton(
           tooltip: 'Apply these rules to recorded entries',
           icon: const Icon(Icons.auto_fix_high_outlined),

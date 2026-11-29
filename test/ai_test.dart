@@ -4,6 +4,7 @@ import 'package:artha/db/database.dart';
 import 'package:artha/modules/finance/ai/ai_provider.dart';
 import 'package:artha/modules/finance/ai/books_check.dart';
 import 'package:artha/modules/finance/ai/categorise.dart';
+import 'package:artha/modules/finance/ai/csv_map.dart';
 import 'package:artha/modules/finance/ai/draft_entry.dart';
 import 'package:artha/modules/finance/ai/rule_suggest.dart';
 import 'package:artha/modules/finance/domain/accounting.dart';
@@ -418,6 +419,61 @@ void main() {
       expect(uncovered(groups, rules).map((g) => g.text), isNot(contains('TESCO STORES 2041')));
       await r.undo();
       expect(await ledger.rules(), isEmpty);
+    });
+  });
+
+  group('CSV column help', () {
+    // A layout the header guess cannot place: titles in another language,
+    // a title block above them, money out and in as separate columns.
+    final rows = [
+      ['Kontoauszug', '', '', ''],
+      ['Buchungstag', 'Empfänger', 'Soll', 'Haben'],
+      ['03.11.2026', 'REWE', '12,50', ''],
+      ['04.11.2026', 'Gehalt', '', '2.000,00'],
+    ];
+
+    test('a sound answer reads through the normal CSV reader', () {
+      final m = parseCsvMap({
+        'header_row': 1,
+        'date': 0,
+        'amount': -1,
+        'debit': 2,
+        'credit': 3,
+        'payee': 1,
+        'memo': -1,
+        'balance': -1,
+        'date_order': 'dmy',
+        'invert': true, // ignored without an amount column
+        'decimal_separator': ',',
+      }, rows)!;
+      expect((m.headerRow, m.debit, m.credit, m.invert, m.balance), (1, 2, 3, false, null));
+      final st = m.apply(rows, 2);
+      expect(
+        [for (final l in st.lines) (l.date, l.amount, l.payee)],
+        [('2026-11-03', -1250, 'REWE'), ('2026-11-04', 200000, 'Gehalt')],
+      );
+      expect(csvMapBrief(rows).split('\n')[1], '0: Kontoauszug |  |  | ');
+    });
+
+    test('an answer without a real date and amount column is refused', () {
+      Map<String, Object?> answer(int date, int amount) => {
+        'header_row': 99,
+        'date': date,
+        'amount': amount,
+        'debit': -1,
+        'credit': -1,
+        'payee': 7,
+        'memo': -1,
+        'balance': -1,
+        'date_order': 'dmy',
+        'invert': false,
+        'decimal_separator': '.',
+      };
+      expect(parseCsvMap(answer(9, 2), rows), isNull); // no such column
+      expect(parseCsvMap(answer(0, -1), rows), isNull); // no amount
+      expect(parseCsvMap(answer(2, 2), rows), isNull); // date and amount the same
+      final ok = parseCsvMap(answer(0, 2), rows)!;
+      expect((ok.headerRow, ok.payee), (-1, null));
     });
   });
 }

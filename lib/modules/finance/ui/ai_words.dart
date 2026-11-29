@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../ai/draft_entry.dart';
 import '../domain/ledger.dart' show uncategorizedId;
-import 'books_check_page.dart' show aiProviderProvider, approveSend;
+import 'books_check_page.dart' show aiProviderProvider, approveSend, askWithProgress;
 import 'entry_editor.dart';
 
 /// Asks for a sentence, turns it into a draft and opens the entry form with
@@ -28,33 +28,14 @@ Future<void> addFromWords(BuildContext context, WidgetRef ref) async {
   if (!context.mounted) return;
   if (ai.needsApproval && !await approveSend(context, ai, brief)) return;
   if (!context.mounted) return;
-  final navigator = Navigator.of(context);
-  showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => AlertDialog(
-      content: Row(
-        children: [
-          const CircularProgressIndicator(),
-          const SizedBox(width: 16),
-          Expanded(child: Text('Asking ${ai.label}...')),
-        ],
-      ),
-    ),
-  );
-  EntryDraft? draft;
-  Object? error;
+  final EntryDraft draft;
   try {
-    draft = await draftFromWords(ai, accounts, brief);
+    draft = await askWithProgress(context, ai, () => draftFromWords(ai, accounts, brief));
   } catch (e) {
-    error = e;
-  }
-  navigator.pop();
-  if (!context.mounted) return;
-  if (error != null) {
-    showError(context, error);
+    if (context.mounted) showError(context, e);
     return;
   }
+  if (!context.mounted) return;
   await openEntryEditor(context, draft: draft);
 }
 

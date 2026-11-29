@@ -54,6 +54,30 @@ Future<void> openBooksCheck(BuildContext context) =>
 
 /// Shows exactly what will be sent to a provider that needs approval.
 /// Nothing goes until the user says so.
+/// Runs [ask] behind a "Asking ..." dialog that cannot be dismissed, and
+/// returns its result (errors are rethrown after the dialog closes).
+Future<T> askWithProgress<T>(BuildContext context, AiProvider ai, Future<T> Function() ask) async {
+  final navigator = Navigator.of(context);
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => AlertDialog(
+      content: Row(
+        children: [
+          const CircularProgressIndicator(),
+          const SizedBox(width: 16),
+          Expanded(child: Text('Asking ${ai.label}...')),
+        ],
+      ),
+    ),
+  );
+  try {
+    return await ask();
+  } finally {
+    navigator.pop();
+  }
+}
+
 Future<bool> approveSend(BuildContext context, AiProvider ai, String text) async =>
     await showDialog<bool>(
       context: context,

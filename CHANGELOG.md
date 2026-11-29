@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.20
 
 - AI activity (Settings → AI help): a list of when AI was asked, by which provider, how many
   suggestions came back and how many you applied. It keeps counts only, never what was sent,

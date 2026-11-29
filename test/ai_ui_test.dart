@@ -1,4 +1,5 @@
 import 'package:artha/modules/finance/ai/ai_provider.dart';
+import 'package:artha/modules/finance/ui/books_check_page.dart' show aiProviderProvider;
 import 'package:artha/modules/finance/domain/accounting.dart';
 import 'package:artha/modules/finance/domain/ledger.dart';
 import 'package:brahma_core/brahma_core.dart';
@@ -48,4 +49,64 @@ void main() {
 
     await app.close();
   });
+
+  testWidgets('AI category suggestions are applied only when chosen, and undo', (tester) async {
+    late String tesco;
+    final app = AppHarness(tester)..desktop();
+    await app.open(
+      seed: (ledger) async {
+        await ledger.setUp('GBP');
+        final bank = await ledger.saveAccount(name: 'Monzo', subtype: 'current', commodityId: 'GBP');
+        tesco = await ledger.saveEntry(
+          simpleEntry(
+            date: today(),
+            currency: 'GBP',
+            accountId: bank,
+            categoryId: uncategorizedId,
+            amount: 4250,
+            payee: 'TESCO STORES',
+          ),
+        );
+        await ledger.setReviewed([tesco], reviewed: false);
+      },
+    );
+    await app.run(
+      overrides: [
+        aiProviderProvider.overrideWith(
+          (_) async => _FakeAi({
+            'items': [
+              {'entry_id': tesco, 'category_id': 'cat.groceries', 'reason': 'supermarket'},
+            ],
+          }),
+        ),
+      ],
+    );
+
+    await app.go('Transactions');
+    await app.tapText('To review (1)');
+    await app.tapText('Suggest with AI');
+    expect(find.textContaining('Groceries'), findsOneWidget);
+    await app.tapText('Apply 1');
+    expect(find.text('Filed 1 entry'), findsOneWidget);
+    expect(find.text('All reviewed'), findsOneWidget);
+
+    await app.tapText('Undo');
+    expect(find.text('TESCO STORES'), findsWidgets);
+    await app.close();
+  });
+}
+
+class _FakeAi implements AiProvider {
+  _FakeAi(this.answer);
+  final Map<String, Object?> answer;
+  @override
+  String get label => 'Test model';
+  @override
+  bool get needsApproval => false;
+  @override
+  Future<Map<String, Object?>> json({
+    required String system,
+    required String user,
+    required Map<String, Object?> schema,
+  }) async => answer;
 }

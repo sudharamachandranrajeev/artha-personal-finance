@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'package:artha/db/database.dart';
 import 'package:artha/modules/finance/ai/ai_provider.dart';
 import 'package:artha/modules/finance/ai/books_check.dart';
+import 'package:artha/modules/finance/ai/categorise.dart';
 import 'package:artha/modules/finance/domain/accounting.dart';
 import 'package:artha/modules/finance/domain/ledger.dart';
 import 'package:artha/modules/finance/insights/assistant.dart';
 import 'package:artha/modules/finance/reports/reports.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:brahma_core/brahma_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -218,6 +220,79 @@ void main() {
       expect(review.items, hasLength(1));
       expect(review.items.single.entryIds, [shop]);
       expect(review.by, 'llama3.1 on localhost');
+    });
+  });
+
+  group('category suggestions', () {
+    late AppDatabase db;
+    late Ledger ledger;
+    setUp(() async {
+      db = await openTestDatabase();
+      ledger = Ledger(await Store.open(db));
+      await ledger.seedDefaults('GBP');
+    });
+    tearDown(() => db.close());
+
+    test('suggest, apply only valid advice, then undo', () async {
+      final bank = await ledger.saveAccount(name: 'Current', subtype: 'current', commodityId: 'GBP');
+      final tesco = await ledger.saveEntry(
+        simpleEntry(
+          date: '2026-11-02',
+          currency: 'GBP',
+          accountId: bank,
+          categoryId: uncategorizedId,
+          amount: 4250,
+          payee: 'TESCO',
+        ),
+      );
+      final pay = await ledger.saveEntry(
+        simpleEntry(
+          date: '2026-11-01',
+          currency: 'GBP',
+          accountId: bank,
+          categoryId: uncategorizedId,
+          amount: -300000,
+          payee: 'ACME LTD',
+        ),
+      );
+      await ledger.setReviewed([tesco, pay], reviewed: false);
+
+      final items = await reviewItems(ledger);
+      expect(items.map((i) => i.entryId), [tesco, pay]);
+      expect(items.first.amount, -4250);
+      const cats = [
+        CategoryOption('cat.groceries', 'Groceries', 'expense'),
+        CategoryOption(otherIncomeId, 'Other income', 'income'),
+      ];
+      final brief = categoriseBrief(items, cats);
+      expect(brief, contains('TESCO'));
+
+      final advice = parseCategoryAdvice(
+        {
+          'items': [
+            {'entry_id': tesco, 'category_id': 'cat.groceries', 'reason': 'supermarket'},
+            {'entry_id': tesco, 'category_id': otherIncomeId, 'reason': 'twice'},
+            {'entry_id': pay, 'category_id': 'cat.groceries', 'reason': 'wrong direction'},
+            {'entry_id': 'nope', 'category_id': 'cat.groceries', 'reason': 'unknown'},
+            {'entry_id': pay, 'category_id': 'cat.made_up', 'reason': 'unknown category'},
+          ],
+        },
+        items,
+        cats,
+      );
+      expect(advice.map((a) => (a.item.entryId, a.categoryId)), [(tesco, 'cat.groceries')]);
+
+      Future<String> categoryOf(String id) async => (await (db.select(
+        db.postings,
+      )..where((p) => p.entryId.equals(id) & p.accountId.isNotValue(bank))).getSingle()).accountId;
+      final applied = await applyCategoryAdvice(ledger, advice);
+      expect(applied.changed, 1);
+      expect(await categoryOf(tesco), 'cat.groceries');
+      expect((await reviewItems(ledger)).map((i) => i.entryId), [pay]);
+
+      await applied.undo();
+      expect(await categoryOf(tesco), uncategorizedId);
+      expect((await reviewItems(ledger)).map((i) => i.entryId), [tesco, pay]);
     });
   });
 }

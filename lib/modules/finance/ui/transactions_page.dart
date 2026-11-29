@@ -10,6 +10,7 @@ import '../../../db/database.dart';
 import '../domain/ledger.dart';
 import '../../../ui/components.dart';
 import '../../../ui/theme.dart';
+import 'ai_categorise_page.dart';
 import 'common.dart';
 import 'entry_editor.dart';
 import 'import_page.dart';
@@ -330,6 +331,11 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
               onPressed: _selected.isEmpty ? null : () => _setCategory(accounts),
               icon: const Icon(Icons.category_outlined),
               label: const Text('Set category'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => openAiCategorise(context, ref),
+              icon: const Icon(Icons.auto_awesome_outlined),
+              label: const Text('Suggest with AI'),
             ),
             FilledButton.icon(
               onPressed: () =>

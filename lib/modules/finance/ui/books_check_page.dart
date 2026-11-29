@@ -47,6 +47,50 @@ final booksFindingsProvider = FutureProvider<List<BooksFinding>>((ref) async {
 Future<void> openBooksCheck(BuildContext context) =>
     Navigator.push(context, MaterialPageRoute(builder: (_) => const BooksCheckPage()));
 
+/// Shows exactly what will be sent to a provider that needs approval.
+/// Nothing goes until the user says so.
+Future<bool> approveSend(BuildContext context, AiProvider ai, String text) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Send this to ${ai.label}?'),
+        content: SizedBox(
+          width: 640,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'This is the full detail needed: payees, memos and amounts. '
+                'It is sent once, over HTTPS, and billed to your Anthropic account.',
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Theme.of(context).dividerColor),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      text,
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Send')),
+        ],
+      ),
+    ) ==
+    true;
+
 Status _status(Severity s) => switch (s) {
   Severity.problem => Status.serious,
   Severity.warning => Status.warning,
@@ -68,7 +112,7 @@ class _BooksCheckPageState extends ConsumerState<BooksCheckPage> {
     final r = await ref.read(reportsProvider.future);
     final brief = await booksBrief(r, findings, ref.read(todayProvider));
     if (!mounted) return;
-    if (ai.needsApproval && !await _approve(ai, brief.text)) return;
+    if (ai.needsApproval && !await approveSend(context, ai, brief.text)) return;
     setState(() => _busy = true);
     try {
       final review = await reviewBooks(ai, findings, brief);
@@ -79,49 +123,6 @@ class _BooksCheckPageState extends ConsumerState<BooksCheckPage> {
       if (mounted) setState(() => _busy = false);
     }
   }
-
-  /// Shows exactly what will be sent. Nothing goes until the user says so.
-  Future<bool> _approve(AiProvider ai, String text) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text('Send this to ${ai.label}?'),
-          content: SizedBox(
-            width: 640,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text(
-                  'This is the full detail behind the problems found: payees, memos and amounts. '
-                  'It is sent once, over HTTPS, and billed to your Anthropic account.',
-                ),
-                const SizedBox(height: 12),
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: Theme.of(context).dividerColor),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: SingleChildScrollView(
-                      child: SelectableText(
-                        text,
-                        style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Send')),
-          ],
-        ),
-      ) ==
-      true;
 
   @override
   Widget build(BuildContext context) {

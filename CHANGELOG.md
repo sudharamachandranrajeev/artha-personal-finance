@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Faster with big books. With 50,000 entries the home screen's figures load in about 1 second
+  instead of 4, and investments, Insights and balances are 3 to 10 times faster. The database
+  gains covering indexes when the app updates; no data changes, and sync carries on from where
+  it was.
 - The 90-day forecast now counts irregular income (freelance work, tips, refunds). It uses your
   lowest recent month, less what your regular income explains, so it never counts on more than
   your worst month brought in.

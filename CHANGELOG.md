@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- When a statement checks out against its own balances and needs no decisions, the **Import**
+  button now sits at the top of the review, so long statements need no scrolling. On desktop,
+  **Ctrl+Enter** imports.
 - The 90-day forecast now counts irregular income (freelance work, tips, refunds). It uses your
   lowest recent month, less what your regular income explains, so it never counts on more than
   your worst month brought in.

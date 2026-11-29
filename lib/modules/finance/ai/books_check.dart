@@ -13,8 +13,22 @@ import 'ai_provider.dart';
 
 enum Severity { info, warning, problem }
 
+/// An exact lead for a statement gap, found without AI.
+class GapHint {
+  const GapHint(this.text, this.entryIds);
+  final String text;
+  final List<String> entryIds;
+}
+
 class BooksFinding {
-  const BooksFinding(this.severity, this.title, {this.accountId, this.date, this.entryIds = const []});
+  const BooksFinding(
+    this.severity,
+    this.title, {
+    this.accountId,
+    this.date,
+    this.entryIds = const [],
+    this.hints = const [],
+  });
   final Severity severity;
   final String title;
   final String? accountId;
@@ -22,6 +36,7 @@ class BooksFinding {
   /// Statement date for tally findings.
   final String? date;
   final List<String> entryIds;
+  final List<GapHint> hints;
 }
 
 String _money(int minor, String code) {
@@ -82,6 +97,16 @@ Future<List<BooksFinding>> booksFindings(Reports r, String asOf) async {
         '${t.difference > 0 ? 'above' : 'below'} its statement of ${t.date}',
         accountId: t.account.id,
         date: t.date,
+        hints: gapHints(
+          await r.accountLedger(
+            t.account.id,
+            from: addDays(t.date, -briefDays),
+            to: addDays(t.date, timingDays),
+          ),
+          t.date,
+          t.difference,
+          code,
+        ),
       ),
     );
   }
@@ -98,6 +123,69 @@ Future<List<BooksFinding>> booksFindings(Reports r, String asOf) async {
 /// Days of ledger lines sent before each mismatched statement date.
 const briefDays = 45;
 const briefMaxLines = 80;
+
+/// Days after a statement date in which a payment may be dated in the
+/// ledger although the bank counted it before.
+const timingDays = 5;
+
+/// Exact leads for a gap of [difference] (ledger minus statement) on
+/// [date], from the account's [lines] around that day. At most five; when
+/// nothing explains it, one line saying what to look for.
+List<GapHint> gapHints(List<LedgerLine> lines, String date, int difference, String code) {
+  final before = [
+    for (final l in lines)
+      if (l.date.compareTo(date) <= 0) l,
+  ];
+  final out = <GapHint>[];
+  String name(LedgerLine l) => l.payee.isEmpty ? (l.memo.isEmpty ? 'An entry' : l.memo) : l.payee;
+  // In the ledger but perhaps not on the statement.
+  for (final l in before.reversed) {
+    if (l.amount == difference) {
+      out.add(
+        GapHint(
+          '${name(l)} on ${l.date} (${_money(l.amount, code)}) is exactly the gap. Is it on the statement?',
+          [l.entryId],
+        ),
+      );
+    }
+  }
+  // The same payment typed twice.
+  for (var i = 0; i < before.length; i++) {
+    for (var j = i + 1; j < before.length; j++) {
+      final a = before[i], b = before[j];
+      if (a.amount == b.amount &&
+          a.payee.toLowerCase() == b.payee.toLowerCase() &&
+          daysBetween(a.date, b.date) <= 3) {
+        out.add(
+          GapHint(
+            '${name(a)} (${_money(a.amount, code)}) appears twice, on ${a.date} and ${b.date}. Recorded twice?',
+            [a.entryId, b.entryId],
+          ),
+        );
+      }
+    }
+  }
+  // Counted by the bank before the statement date, dated later here.
+  for (final l in lines) {
+    if (l.date.compareTo(date) > 0 && l.amount == -difference) {
+      out.add(
+        GapHint(
+          '${name(l)} on ${l.date} (${_money(l.amount, code)}) would close the gap if dated on or before $date.',
+          [l.entryId],
+        ),
+      );
+    }
+  }
+  if (out.isEmpty) {
+    out.add(
+      GapHint(
+        'No single entry explains it. Look for a missing transaction of ${_money(difference.abs(), code)}, a wrong amount, or a mistyped statement balance.',
+        const [],
+      ),
+    );
+  }
+  return out.take(5).toList();
+}
 
 /// Full detail behind [findings], as the provider will see it. The user
 /// reads this before it goes to Claude. Also returns every entry id in it,
@@ -118,10 +206,18 @@ Future<({String text, Set<String> entryIds})> booksBrief(
       ids.add(id);
       b.writeln('- entry $id');
     }
+    for (final h in f.hints) {
+      ids.addAll(h.entryIds);
+      b.writeln('Exact lead: ${h.text}${h.entryIds.isEmpty ? '' : ' (entries ${h.entryIds.join(', ')})'}');
+    }
     final account = f.accountId == null ? null : r.accounts[f.accountId];
     if (account == null || f.date == null) continue;
     final code = account.commodityId;
-    final lines = await r.accountLedger(account.id, from: addDays(f.date!, -briefDays), to: f.date);
+    final lines = await r.accountLedger(
+      account.id,
+      from: addDays(f.date!, -briefDays),
+      to: addDays(f.date!, timingDays),
+    );
     final shown = lines.length > briefMaxLines ? lines.sublist(lines.length - briefMaxLines) : lines;
     b.writeln(
       'Ledger of ${account.name} ($code), oldest first: entry id | date | payee | memo | '
@@ -146,7 +242,7 @@ Future<({String text, Set<String> entryIds})> booksBrief(
 
 const booksSystem = '''
 You check a personal double-entry ledger inside the Artha app. The app has already found the problems
-listed below with exact checks. For each finding, explain in plain English the most likely cause and
+listed below with exact checks, with exact leads where it found any. For each finding, explain in plain English the most likely cause and
 the one next step the user should take in the app. Common causes: a missing or duplicated
 transaction, a transaction on the wrong date (after the statement date), a wrong amount, a transfer
 recorded on one side only, a statement balance typed wrongly. When specific ledger lines look

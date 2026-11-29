@@ -182,6 +182,23 @@ class _BooksCheckPageState extends ConsumerState<BooksCheckPage> {
               leading: Icon(_status(f.severity).icon, color: _status(f.severity).color),
               title: Text(f.title),
             ),
+            for (final h in f.hints)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(72, 0, 16, 8),
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
+                    Text(h.text),
+                    for (final (n, id) in h.entryIds.indexed)
+                      ActionChip(
+                        avatar: const Icon(Icons.receipt_long, size: 16),
+                        label: Text(h.entryIds.length == 1 ? 'Open' : 'Open ${n + 1}'),
+                        onPressed: () => openEntryById(context, ref, id),
+                      ),
+                  ],
+                ),
+              ),
             for (final a in advice)
               Padding(
                 padding: const EdgeInsets.fromLTRB(72, 0, 16, 8),

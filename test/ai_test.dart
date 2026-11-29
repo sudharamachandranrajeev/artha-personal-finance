@@ -87,6 +87,43 @@ void main() {
     });
   });
 
+  group('gap hints', () {
+    LedgerLine line(String id, String date, String payee, int amount) => LedgerLine(
+      entryId: id,
+      date: date,
+      payee: payee,
+      memo: '',
+      status: 'cleared',
+      counterparts: const [],
+      amount: amount,
+      balance: 0,
+    );
+
+    test('an entry the size of the gap, a double entry, a late date', () {
+      final lines = [
+        line('a', '2026-11-02', 'Gym', -3000),
+        line('b', '2026-11-03', 'gym', -3000),
+        line('c', '2026-11-10', 'Shop', -12000),
+        line('d', '2026-11-27', 'Rent', -50000),
+      ];
+      // Ledger £120 below the statement: the shop payment may not be on it.
+      expect(gapHints(lines, '2026-11-25', -12000, 'GBP').map((h) => h.entryIds), [
+        ['c'],
+        ['a', 'b'],
+      ]);
+      // Ledger £500 above: the bank counted the rent before the 25th.
+      final late = gapHints(lines, '2026-11-25', 50000, 'GBP');
+      expect(late.last.entryIds, ['d']);
+      expect(late.last.text, contains('if dated on or before 2026-11-25'));
+    });
+
+    test('nothing found says what to look for', () {
+      final h = gapHints([line('a', '2026-11-02', 'Gym', -3000)], '2026-11-25', 777, 'GBP');
+      expect(h.single.entryIds, isEmpty);
+      expect(h.single.text, contains('£7.77'));
+    });
+  });
+
   group('books check', () {
     late AppDatabase db;
     late Ledger ledger;
@@ -141,6 +178,10 @@ void main() {
       expect(findings, hasLength(1));
       expect(findings.single.title, 'Current is £120.00 below its statement of 2026-11-25');
       expect(findings.single.accountId, bank);
+      expect(
+        findings.single.hints.single.text,
+        startsWith('Shop on 2026-11-20 (-£120.00) is exactly the gap'),
+      );
 
       final brief = await booksBrief(r, findings, '2026-11-29');
       expect(brief.text, contains('Shop'));

@@ -1,0 +1,226 @@
+/// Balance sheet check: hard checks first, AI explanation second.
+///
+/// [booksFindings] needs no AI and always runs. When the user has turned AI
+/// on, [booksBrief] gathers the detail behind each finding and [reviewBooks]
+/// asks the chosen provider what probably went wrong and what to look at.
+/// The answer is advice only; nothing here writes to the ledger.
+library;
+
+import 'package:brahma_core/brahma_core.dart';
+
+import '../reports/reports.dart';
+import 'ai_provider.dart';
+
+enum Severity { info, warning, problem }
+
+class Finding {
+  const Finding(this.severity, this.title, {this.accountId, this.date, this.entryIds = const []});
+  final Severity severity;
+  final String title;
+  final String? accountId;
+
+  /// Statement date for tally findings.
+  final String? date;
+  final List<String> entryIds;
+}
+
+String _money(int minor, String code) {
+  final c = currencyInfo(code);
+  return formatMinor(minor, c.scale, symbol: c.symbol);
+}
+
+/// How serious a statement mismatch is on [asOf]. The ledger is the user's
+/// own record, so every mismatch is shown; this only decides how loudly.
+///
+/// * Holdings in units (funds, shares) drift with prices and corporate
+///   actions: warning.
+/// * Less than one whole unit of the currency (under £1): info, most likely
+///   rounding or a small fee.
+/// * A statement older than 90 days: warning, it is probably settled history.
+/// * Anything else: problem, likely a missing or wrong entry right now.
+Severity tallySeverity(TallyRow row, String asOf) {
+  final info = currencies[row.account.commodityId];
+  if (info == null) return Severity.warning;
+  if (BigInt.from(row.difference.abs()) < pow10(info.scale)) return Severity.info;
+  if (daysBetween(asOf, row.date) > 90) return Severity.warning;
+  return Severity.problem;
+}
+
+/// Checks that need no AI: broken entries, an unbalanced trial balance,
+/// accounts that do not match their latest statement, missing FX rates.
+/// Worst first.
+Future<List<Finding>> booksFindings(Reports r, String asOf) async {
+  final out = <Finding>[];
+  final broken = await r.integrityProblems();
+  if (broken.isNotEmpty) {
+    out.add(
+      Finding(
+        Severity.problem,
+        '${broken.length} ${broken.length == 1 ? 'entry breaks' : 'entries break'} double entry',
+        entryIds: broken,
+      ),
+    );
+  }
+  final tb = await r.trialBalance(asOf);
+  for (final c in tb.currencies) {
+    if (tb.debits(c) != tb.credits(c)) {
+      out.add(
+        Finding(Severity.problem, 'Trial balance in $c is off by ${_money(tb.debits(c) - tb.credits(c), c)}'),
+      );
+    }
+  }
+  for (final t in await r.tally()) {
+    if (t.tallied) continue;
+    final code = t.account.commodityId;
+    out.add(
+      Finding(
+        tallySeverity(t, asOf),
+        '${t.account.name} is ${_money(t.difference.abs(), code)} '
+        '${t.difference > 0 ? 'above' : 'below'} its statement of ${t.date}',
+        accountId: t.account.id,
+        date: t.date,
+      ),
+    );
+  }
+  final missing = (await r.balanceSheet(asOf)).missingRates;
+  if (missing.isNotEmpty) {
+    out.add(Finding(Severity.warning, 'No exchange rate for ${missing.join(', ')}: totals leave them out'));
+  }
+  out.sort((a, b) => b.severity.index.compareTo(a.severity.index));
+  return out;
+}
+
+/// Days of ledger lines sent before each mismatched statement date.
+const briefDays = 45;
+const briefMaxLines = 80;
+
+/// Full detail behind [findings], as the provider will see it. The user
+/// reads this before it goes to Claude. Also returns every entry id in it,
+/// so suggestions naming any other id can be dropped.
+Future<({String text, Set<String> entryIds})> booksBrief(
+  Reports r,
+  List<Finding> findings,
+  String asOf,
+) async {
+  final ids = <String>{};
+  final b = StringBuffer()..writeln('Books as of $asOf. Base currency ${r.base}.');
+  for (var i = 0; i < findings.length; i++) {
+    final f = findings[i];
+    b
+      ..writeln()
+      ..writeln('Finding $i [${f.severity.name}]: ${f.title}');
+    for (final id in f.entryIds) {
+      ids.add(id);
+      b.writeln('- entry $id');
+    }
+    final account = f.accountId == null ? null : r.accounts[f.accountId];
+    if (account == null || f.date == null) continue;
+    final code = account.commodityId;
+    final lines = await r.accountLedger(account.id, from: addDays(f.date!, -briefDays), to: f.date);
+    final shown = lines.length > briefMaxLines ? lines.sublist(lines.length - briefMaxLines) : lines;
+    b.writeln(
+      'Ledger of ${account.name} ($code), oldest first: entry id | date | payee | memo | '
+      'status | other accounts | amount | running balance',
+    );
+    for (final l in shown) {
+      ids.add(l.entryId);
+      b.writeln(
+        '${l.entryId} | ${l.date} | ${l.payee} | ${l.memo} | ${l.status} | '
+        '${l.counterparts.join(', ')} | ${_money(l.amount, code)} | ${_money(l.balance, code)}',
+      );
+    }
+    final history = await r.accountTally(account.id);
+    if (history.length > 1) {
+      b.writeln(
+        'Earlier statement checks: ${[for (final t in history.reversed.skip(1).take(4)) '${t.date} ${t.tallied ? 'matched' : 'off by ${_money(t.difference, code)}'}'].join('; ')}',
+      );
+    }
+  }
+  return (text: b.toString().trim(), entryIds: ids);
+}
+
+const booksSystem = '''
+You check a personal double-entry ledger inside the Artha app. The app has already found the problems
+listed below with exact checks. For each finding, explain in plain English the most likely cause and
+the one next step the user should take in the app. Common causes: a missing or duplicated
+transaction, a transaction on the wrong date (after the statement date), a wrong amount, a transfer
+recorded on one side only, a statement balance typed wrongly. When specific ledger lines look
+responsible, give their entry ids exactly as shown. Never invent ids, amounts or transactions. If the
+detail is not enough to tell, say so. Be short: at most three sentences per finding.''';
+
+const booksSchema = <String, Object?>{
+  'type': 'object',
+  'additionalProperties': false,
+  'required': ['summary', 'items'],
+  'properties': {
+    'summary': {'type': 'string'},
+    'items': {
+      'type': 'array',
+      'items': {
+        'type': 'object',
+        'additionalProperties': false,
+        'required': ['finding', 'cause', 'next_step', 'entry_ids'],
+        'properties': {
+          'finding': {'type': 'integer'},
+          'cause': {'type': 'string'},
+          'next_step': {'type': 'string'},
+          'entry_ids': {
+            'type': 'array',
+            'items': {'type': 'string'},
+          },
+        },
+      },
+    },
+  },
+};
+
+class FindingAdvice {
+  const FindingAdvice(this.finding, this.cause, this.nextStep, this.entryIds);
+  final int finding;
+  final String cause;
+  final String nextStep;
+  final List<String> entryIds;
+}
+
+class BooksReview {
+  const BooksReview(this.summary, this.items, {required this.by});
+  final String summary;
+  final List<FindingAdvice> items;
+
+  /// Provider label, kept with the advice so the user knows its source.
+  final String by;
+}
+
+/// Reads the provider's answer defensively: advice for findings that do not
+/// exist and entry ids that were not in the brief are dropped.
+BooksReview parseBooksReview(Map<String, Object?> json, int findings, Set<String> known, String by) {
+  final items = <FindingAdvice>[];
+  for (final i in (json['items'] as List?) ?? const []) {
+    if (i
+        case {
+          'finding': final int f,
+          'cause': final String cause,
+          'next_step': final String next,
+          'entry_ids': final List ids,
+        }
+        when f >= 0 && f < findings) {
+      items.add(
+        FindingAdvice(f, cause, next, [
+          for (final id in ids)
+            if (id is String && known.contains(id)) id,
+        ]),
+      );
+    }
+  }
+  return BooksReview(json['summary'] is String ? json['summary'] as String : '', items, by: by);
+}
+
+/// Sends [brief] (already approved by the user when the provider needs it).
+Future<BooksReview> reviewBooks(
+  AiProvider ai,
+  List<Finding> findings,
+  ({String text, Set<String> entryIds}) brief,
+) async {
+  final json = await ai.json(system: booksSystem, user: brief.text, schema: booksSchema);
+  return parseBooksReview(json, findings.length, brief.entryIds, ai.label);
+}

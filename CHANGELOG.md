@@ -17,6 +17,12 @@
 - PDF: Indian lakh grouping (1,23,456.78), ₹/Rs/INR and European amounts (1.234,56) are read.
 - Files in UTF-16 (Excel "Unicode text") and Windows-1252 are read correctly.
 - Two-digit years such as '45 are read as 2045, not 1945.
+- Faster imports: a 10,000-row statement now saves in about a second (was over five), and matching
+  it against an already-imported file takes a fraction of a second (was seven). Files are read in
+  the background, so the screen never freezes.
+- Android: the file picker no longer greys out OFX and QIF files.
+- OFX and QIF files pick the right account from their account number, as PDFs already did.
+- An Excel or zip file gets a clear message instead of a confusing error.
 
 ## 0.2.0-beta.21
 

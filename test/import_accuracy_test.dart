@@ -3,6 +3,7 @@
 // made up.
 import 'dart:convert';
 
+import 'package:artha/modules/finance/domain/accounting.dart';
 import 'package:artha/modules/finance/domain/ledger.dart';
 import 'package:artha/modules/finance/import/csv_statement.dart';
 import 'package:artha/modules/finance/import/import_service.dart';
@@ -271,6 +272,51 @@ PFuel
       final st = readCsv('Date,Description,Amount\n13/10/2026,Shop,-1.00\n,Total,-1.00\n');
       expect(st.problems, isEmpty);
       expect(amounts(st), [-100]);
+    });
+  });
+
+  group('speed', () {
+    test('a large statement imports in one batch, stamped for sync, balances exact', () async {
+      final db = await openTestDatabase();
+      addTearDown(db.close);
+      final ledger = Ledger(await Store.open(db));
+      await ledger.seedDefaults('GBP');
+      final svc = ImportService(ledger);
+      final bank = await ledger.saveAccount(name: 'Bank', subtype: 'current', commodityId: 'GBP');
+      final b = StringBuffer('Date,Description,Amount,Balance\n');
+      var bal = 100000;
+      for (var i = 0; i < 3000; i++) {
+        final d = DateTime(2026, 1, 13).add(Duration(days: i ~/ 10));
+        final amt = (i * 7919 % 9000) - 5000;
+        bal += amt;
+        b.writeln(
+          '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year},'
+          'Payee ${i % 97},${(amt / 100).toStringAsFixed(2)},${(bal / 100).toStringAsFixed(2)}',
+        );
+      }
+      final st = readCsv(b.toString());
+      expect(st.problems, isEmpty);
+      final before = (await db.select(db.outbox).get()).length;
+      final r = await svc.commit(await svc.plan(bank, st));
+      expect(r.created, 3000);
+      expect((await ledger.balances())[bank]!.amount, bal);
+      // Every new entry (plus the opening balance) is queued for sync.
+      expect((await db.select(db.outbox).get()).length - before, greaterThanOrEqualTo(3001));
+    });
+
+    test('a batch with one unbalanced entry saves nothing', () async {
+      final db = await openTestDatabase();
+      addTearDown(db.close);
+      final ledger = Ledger(await Store.open(db));
+      await ledger.seedDefaults('GBP');
+      final bank = await ledger.saveAccount(name: 'Bank', subtype: 'current', commodityId: 'GBP');
+      EntryInput entry(int a, int b) => EntryInput(
+        date: '2026-10-13',
+        currency: 'GBP',
+        postings: [PostingInput.cash(bank, a), PostingInput.cash('cat.groceries', b)],
+      );
+      await expectLater(ledger.saveEntries([entry(-100, 100), entry(-100, 99)]), throwsA(anything));
+      expect(await db.select(db.entries).get(), isEmpty);
     });
   });
 

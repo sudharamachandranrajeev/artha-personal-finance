@@ -195,6 +195,18 @@ class ImportService {
     );
   }
 
+  /// Entries grouped by amount, in their original order, so matching a
+  /// statement line looks only at entries of the same amount.
+  static Map<int, List<({String id, String date, int amount})>> _byAmount(
+    Iterable<({String id, String date, int amount})> entries,
+  ) {
+    final out = <int, List<({String id, String date, int amount})>>{};
+    for (final e in entries) {
+      (out[e.amount] ??= []).add(e);
+    }
+    return out;
+  }
+
   Future<ImportPlan> plan(String accountId, ParsedStatement st) async {
     final account = await (db.select(db.accounts)..where((a) => a.id.equals(accountId))).getSingle();
     return planFor(account, st);
@@ -252,13 +264,15 @@ class ImportService {
     if (st.lines.isNotEmpty) {
       final first = st.lines.map((l) => l.date).reduce((a, b) => a.compareTo(b) <= 0 ? a : b);
       final last = st.lines.map((l) => l.date).reduce((a, b) => a.compareTo(b) >= 0 ? a : b);
-      final inPeriod = imported.where((e) => e.date.compareTo(first) >= 0 && e.date.compareTo(last) <= 0);
+      final inPeriod = _byAmount(
+        imported.where((e) => e.date.compareTo(first) >= 0 && e.date.compareTo(last) <= 0),
+      );
       for (final slack in [0, 3]) {
         for (var i = 0; i < st.lines.length; i++) {
           final line = st.lines[i];
           if (overlap.containsKey(i) || tokens.contains('$accountId/${refs[i]}')) continue;
-          final hits = inPeriod.where(
-            (e) => !used.contains(e.id) && e.amount == line.amount && daysBetween(e.date, line.date) <= slack,
+          final hits = (inPeriod[line.amount] ?? const []).where(
+            (e) => !used.contains(e.id) && daysBetween(e.date, line.date) <= slack,
           );
           if (hits.isEmpty) continue;
           final best = hits.reduce(
@@ -288,6 +302,8 @@ class ImportService {
         (id: r.read<String>('id'), date: r.read<String>('date'), amount: r.read<int>('amount')),
     ];
 
+    final unlinkedBy = _byAmount(unlinked);
+    final farBy = _byAmount(farSide);
     final cat = await categorizer();
     final rows = <ImportRow>[];
     for (var i = 0; i < st.lines.length; i++) {
@@ -309,10 +325,8 @@ class ImportService {
           ..existingEntryId = id;
         continue;
       }
-      final manual = unlinked
-          .where(
-            (e) => !used.contains(e.id) && e.amount == line.amount && daysBetween(e.date, line.date) <= 4,
-          )
+      final manual = (unlinkedBy[line.amount] ?? const [])
+          .where((e) => !used.contains(e.id) && daysBetween(e.date, line.date) <= 4)
           .firstOrNull;
       if (manual != null) {
         used.add(manual.id);
@@ -321,10 +335,8 @@ class ImportService {
           ..existingEntryId = manual.id;
         continue;
       }
-      final other = farSide
-          .where(
-            (e) => !used.contains(e.id) && e.amount == -line.amount && daysBetween(e.date, line.date) <= 3,
-          )
+      final other = (farBy[-line.amount] ?? const [])
+          .where((e) => !used.contains(e.id) && daysBetween(e.date, line.date) <= 3)
           .firstOrNull;
       if (other != null) {
         used.add(other.id);
@@ -476,6 +488,7 @@ class ImportService {
           ),
         );
       }
+      final fresh = <EntryInput>[];
       for (final row in plan.rows) {
         if (!row.include) {
           skipped++;
@@ -487,7 +500,7 @@ class ImportService {
             skipped++;
           case RowStatus.fresh:
             final text = row.text;
-            await ledger.saveEntry(
+            fresh.add(
               EntryInput(
                 date: line.date,
                 currency: plan.currency,
@@ -510,6 +523,7 @@ class ImportService {
             merged++;
         }
       }
+      await ledger.saveEntries(fresh);
       // Every balance the statements print becomes a check, so the account
       // tallies statement by statement; a day already recorded keeps its value.
       final recorded = {

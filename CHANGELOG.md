@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The 90-day forecast now counts irregular income (freelance work, tips, refunds). It uses your
+  lowest recent month, less what your regular income explains, so it never counts on more than
+  your worst month brought in.
 - CSV and spreadsheet statements with German, French, Spanish, Italian or Dutch column names
   (Datum, Betrag, Saldo, Verwendungszweck, Montant, Importe and others) are now recognised.
   Files with headings Artha does not know are read from their content, decimal commas included.

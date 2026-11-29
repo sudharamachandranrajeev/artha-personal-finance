@@ -31,7 +31,14 @@ class ForecastDay {
 
 /// Liquid money day by day over the next [days], in the base currency.
 class CashForecast {
-  CashForecast(this.today, this.opening, this.balances, this.events, this.everydayPerMonth);
+  CashForecast(
+    this.today,
+    this.opening,
+    this.balances,
+    this.events,
+    this.everydayPerMonth, [
+    this.irregularPerMonth = 0,
+  ]);
   final String today;
 
   /// Liquid balance recorded today.
@@ -45,6 +52,11 @@ class CashForecast {
 
   /// Spending that does not repeat on a schedule, spread evenly.
   final int everydayPerMonth;
+
+  /// Income that does not repeat on a schedule (freelance work, tips,
+  /// refunds), spread evenly. Taken from the lowest recent month, so the
+  /// forecast never counts on more than the worst month brought in.
+  final int irregularPerMonth;
 
   int get days => balances.length;
   String dateAt(int i) => addDays(today, i + 1);
@@ -84,14 +96,17 @@ class CashForecast {
 
 /// Projects [liquid] forward: every [recurring] item at its cadence, and the
 /// rest of [monthlySpend] (the part no recurring payment explains) spent
-/// evenly, plus the [oneOffs] the user planned. Other income that does not
-/// recur on a schedule is left out, so the forecast errs low. A recurring
+/// evenly, plus the [oneOffs] the user planned. Income that does not recur
+/// on a schedule comes from [lowestMonthIncome] (the lowest total income of
+/// recent complete months) less what the recurring income explains, spread
+/// evenly; a month with nothing irregular makes it zero. A recurring
 /// item already due is expected tomorrow, since statements arrive after the
 /// fact; so is a one-off planned for today. Earlier one-offs have passed.
 CashForecast forecastCash({
   required int liquid,
   required List<Recurring> recurring,
   required int monthlySpend,
+  int lowestMonthIncome = 0,
   required String today,
   List<ForecastEvent> oneOffs = const [],
   int days = 90,
@@ -99,9 +114,10 @@ CashForecast forecastCash({
   final end = addDays(today, days);
   final tomorrow = addDays(today, 1);
   final events = <ForecastEvent>[];
-  var recurringOut = 0;
+  var recurringOut = 0, recurringIn = 0;
   for (final r in recurring) {
     if (r.amount < 0) recurringOut -= r.cadence.perMonth(r.amount);
+    if (r.amount > 0) recurringIn += r.cadence.perMonth(r.amount);
     // Step from the last payment by whole cycles so monthly dates do not
     // drift after a short month.
     var pulled = false;
@@ -126,6 +142,7 @@ CashForecast forecastCash({
   }
   events.sort((a, b) => a.date.compareTo(b.date));
   final everyday = monthlySpend > recurringOut ? monthlySpend - recurringOut : 0;
+  final irregular = lowestMonthIncome > recurringIn ? lowestMonthIncome - recurringIn : 0;
   final byDay = <String, int>{};
   for (final e in events) {
     byDay.update(e.date, (v) => v + e.amount, ifAbsent: () => e.amount);
@@ -134,7 +151,7 @@ CashForecast forecastCash({
   var scheduled = 0;
   for (var d = 1; d <= days; d++) {
     scheduled += byDay[addDays(today, d)] ?? 0;
-    balances.add(liquid + scheduled - (everyday * 12 * d / 365).round());
+    balances.add(liquid + scheduled + ((irregular - everyday) * 12 * d / 365).round());
   }
-  return CashForecast(today, liquid, balances, events, everyday);
+  return CashForecast(today, liquid, balances, events, everyday, irregular);
 }

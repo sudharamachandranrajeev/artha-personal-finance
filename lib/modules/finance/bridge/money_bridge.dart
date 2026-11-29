@@ -42,6 +42,7 @@ Future<MoneySnapshot> buildMoneySnapshot({
       liquid: metrics.liquid,
       recurring: recurring,
       monthlySpend: metrics.monthlySpend,
+      lowestMonthIncome: metrics.lowestMonthIncome,
       today: today,
       oneOffs: [for (final p in planned) ForecastEvent(p.date, p.label, p.amount, id: p.id)],
     );

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- CSV and spreadsheet statements with German, French, Spanish, Italian or Dutch column names
+  (Datum, Betrag, Saldo, Verwendungszweck, Montant, Importe and others) are now recognised.
+  Files with headings Artha does not know are read from their content, decimal commas included.
+- New round-trip test: made-up ledgers are written in every format, read back, and must match to
+  the penny and in order. Overlapping files in mixed formats add nothing twice.
 - PDF statements from Indian banks and card issuers are now read: Narration, Withdrawal Amt.,
   Deposit Amt., Closing Balance and Value Dt columns, lakh amounts (1,25,000.00), and card
   statements that say "Credit Card No." or "Minimum Amount Due".

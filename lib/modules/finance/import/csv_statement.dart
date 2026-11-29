@@ -225,6 +225,16 @@ class CsvMapping {
       'txndate',
       'startdate',
       'transdate',
+      // German, French, Spanish, Italian, Dutch.
+      'datum',
+      'buchungstag',
+      'buchungsdatum',
+      'valuta',
+      'wertstellung',
+      'fecha',
+      'data',
+      'dateoperation',
+      'dateopration',
     ],
     'amount': [
       'amount',
@@ -236,6 +246,12 @@ class CsvMapping {
       'amountinr',
       'amounteur',
       'amountusd',
+      'betrag',
+      'umsatz',
+      'montant',
+      'importe',
+      'importo',
+      'bedrag',
     ],
     'debit': [
       'debit',
@@ -247,6 +263,8 @@ class CsvMapping {
       'out',
       'spent',
       'withdrawalamt',
+      'soll',
+      'dbit',
     ],
     'credit': [
       'credit',
@@ -258,8 +276,23 @@ class CsvMapping {
       'in',
       'received',
       'depositamt',
+      'haben',
+      'crdit',
     ],
-    'payee': ['name', 'counterparty', 'payee', 'merchant', 'merchantname', 'beneficiary'],
+    'payee': [
+      'name',
+      'counterparty',
+      'payee',
+      'merchant',
+      'merchantname',
+      'beneficiary',
+      'empfnger',
+      'zahlungsempfnger',
+      'begnstigter',
+      'auftraggeberempfnger',
+      'beneficiario',
+      'tegenrekeninghouder',
+    ],
     'memo': [
       'description',
       'transactiondescription',
@@ -271,10 +304,27 @@ class CsvMapping {
       'narration',
       'transactiondetails',
       'remarks',
+      'beschreibung',
+      'verwendungszweck',
+      'buchungstext',
+      'libell',
+      'libelle',
+      'concepto',
+      'descrizione',
+      'omschrijving',
     ],
     'ref': ['transactionid', 'id', 'fitid', 'referencenumber', 'chqrefno', 'refno'],
-    'balance': ['balance', 'runningbalance', 'balancegbp', 'closingbalance', 'availablebalance'],
-    'currency': ['currency', 'ccy'],
+    'balance': [
+      'balance',
+      'runningbalance',
+      'balancegbp',
+      'closingbalance',
+      'availablebalance',
+      'saldo',
+      'solde',
+      'kontostand',
+    ],
+    'currency': ['currency', 'ccy', 'whrung', 'devise', 'divisa'],
   };
 
   static String _norm(String s) => s.toLowerCase().replaceAll(RegExp('[^a-z]'), '');
@@ -318,8 +368,14 @@ class CsvMapping {
     );
   }
 
-  static CsvMapping? _fromContent(List<List<String>> rows) {
+  static CsvMapping? _fromContent(List<List<String>> all) {
+    // Headings in a language Artha does not know: start at the first row
+    // that holds a date.
+    final start = all.indexWhere((r) => r.any((v) => detectDateOrder([v.trim()]) != null));
+    if (start < 0 || start > 15) return null;
+    final rows = all.sublist(start);
     final width = rows.map((r) => r.length).fold(0, (a, b) => a > b ? a : b);
+    bool isAmount(String v) => readAmount(v, 4) != null || readAmount(v, 4, decimalSeparator: ',') != null;
     int? date;
     final numeric = <int>[];
     for (var c = 0; c < width; c++) {
@@ -327,19 +383,20 @@ class CsvMapping {
       if (col.isEmpty) continue;
       if (date == null && detectDateOrder(col) != null) {
         date = c;
-      } else if (col.every((v) => parseMinor(v, 4) != null)) {
+      } else if (col.every(isAmount)) {
         numeric.add(c);
       }
     }
     if (date == null || numeric.isEmpty) return null;
-    final dates = rows.map((r) => r[date!]);
+    final dates = rows.map((r) => date! < r.length ? r[date] : '');
     return CsvMapping(
-      headerRow: -1,
+      headerRow: start - 1,
       date: date,
       amount: numeric.first,
       balance: numeric.length > 1 ? numeric.last : null,
       memo: _widestText(rows, exclude: {date, ...numeric}),
       dateOrder: detectDateOrder(dates) ?? DateOrder.dmy,
+      decimalSeparator: _guessDecimal(rows, numeric.first),
     );
   }
 

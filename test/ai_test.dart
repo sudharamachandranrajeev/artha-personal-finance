@@ -6,6 +6,7 @@ import 'package:artha/modules/finance/ai/ai_provider.dart';
 import 'package:artha/modules/finance/ai/books_check.dart';
 import 'package:artha/modules/finance/ai/categorise.dart';
 import 'package:artha/modules/finance/ai/cli_provider.dart';
+import 'package:artha/modules/finance/ai/suggestion_log.dart';
 import 'package:artha/modules/finance/ai/csv_map.dart';
 import 'package:artha/modules/finance/ai/draft_entry.dart';
 import 'package:artha/modules/finance/ai/rule_suggest.dart';
@@ -300,6 +301,48 @@ void main() {
       expect(await ai.json(system: 'sys', user: 'data', schema: {'type': 'object'}), {'ok': 3});
       expect(input, contains(schemaInstruction));
       expect(args, containsAll(['--output-format', 'json', '-p']));
+    });
+  });
+
+  group('suggestion log', () {
+    test('every ask is logged with counts only, newest first, capped', () async {
+      final db = await openTestDatabase();
+      var fail = false;
+      final ai = LoggedAiProvider(
+        _ScriptedAi((system) {
+          if (fail) throw AssistantException('offline');
+          return {
+            'items': [1, 2, 3],
+          };
+        }),
+        db,
+      );
+      await ai.json(system: categoriseSystem, user: 'TESCO 42.50 secret memo', schema: {});
+      fail = true;
+      await expectLater(
+        ai.json(system: ruleSystem, user: 'u', schema: {}),
+        throwsA(isA<AssistantException>()),
+      );
+      var log = await readAiLog(db);
+      expect(
+        [for (final e in log) (e.feature, e.outcome, e.count)],
+        [('Suggest rules', AiOutcome.failed, 0), ('Suggest categories', AiOutcome.answered, 3)],
+      );
+      expect(log.first.note, contains('offline'));
+      // The text sent is never stored.
+      expect(await db.localSetting(aiLogSetting), isNot(contains('TESCO')));
+
+      for (var i = 0; i < aiLogLimit + 5; i++) {
+        await addAiLog(
+          db,
+          AiLogEntry(at: DateTime(2026), feature: 'f$i', provider: 'p', outcome: AiOutcome.applied),
+        );
+      }
+      log = await readAiLog(db);
+      expect((log.length, log.first.feature), (aiLogLimit, 'f${aiLogLimit + 4}'));
+      await clearAiLog(db);
+      expect(await readAiLog(db), isEmpty);
+      await db.close();
     });
   });
 
@@ -687,4 +730,21 @@ void main() {
       expect((ok.headerRow, ok.payee), (-1, null));
     });
   });
+}
+
+class _ScriptedAi implements AiProvider {
+  _ScriptedAi(this.reply);
+  final Map<String, Object?> Function(String system) reply;
+  @override
+  String get label => 'Scripted';
+  @override
+  bool get needsApproval => false;
+  @override
+  String get sendNote => '';
+  @override
+  Future<Map<String, Object?>> json({
+    required String system,
+    required String user,
+    required Map<String, Object?> schema,
+  }) async => reply(system);
 }

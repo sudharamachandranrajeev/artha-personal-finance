@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../ai/suggestion_log.dart' show logApplied;
 import '../ai/ai_provider.dart';
 import '../ai/categorise.dart' show CategoryOption;
 import '../ai/rule_suggest.dart';
@@ -74,6 +75,7 @@ class _AiRulesPageState extends ConsumerState<AiRulesPage> {
     final scope = ProviderScope.containerOf(context, listen: false);
     try {
       final r = await ref.mutate((s) => applyRuleAdvice(s.ledger, chosen));
+      await logApplied(ref.read(sessionProvider).db, widget.ai, 'Suggest rules', r.added);
       messenger.showSnackBar(
         SnackBar(
           content: Text('Added ${r.added} ${r.added == 1 ? 'rule' : 'rules'}'),

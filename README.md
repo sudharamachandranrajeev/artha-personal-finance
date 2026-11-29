@@ -248,6 +248,9 @@ nothing leaves until you tap **Send**.
 
 AI never changes your books by itself. It suggests; you tick what you agree with and tap Apply,
 and each change can be undone. If one choice stops working, pick another.
+
+**AI activity**, at the bottom of the same card, lists when AI was asked and what you applied.
+It keeps counts only, never your transactions, and stays on this device.
 </details>
 
 <details>

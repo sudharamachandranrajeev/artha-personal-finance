@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../ai/ai_provider.dart';
 import '../ai/cli_provider.dart';
+import '../ai/suggestion_log.dart';
 import '../insights/assistant.dart' show AssistantException;
 import 'assistant_page.dart' show assistantKeyProvider;
 
@@ -98,6 +99,11 @@ final aiSettingsProvider = FutureProvider<AiSettings>((ref) async {
 
 /// The chosen provider, or null when AI is off or the choice is not set up.
 final aiProviderProvider = FutureProvider<AiProvider?>((ref) async {
+  final ai = await ref.watch(_chosenAiProvider.future);
+  return ai == null ? null : LoggedAiProvider(ai, ref.watch(sessionProvider).db);
+});
+
+final _chosenAiProvider = FutureProvider<AiProvider?>((ref) async {
   final s = await ref.watch(aiSettingsProvider.future);
   ref.watch(assistantKeyProvider);
   final m = s.mode;
@@ -253,6 +259,14 @@ class AiSettingsCard extends ConsumerWidget {
                   'AI only suggests. It never changes your books; you apply any fix yourself, and it can be '
                   'undone. If one choice stops working, pick another.',
                 ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.history),
+                title: const Text('AI activity'),
+                subtitle: const Text(
+                  'When AI was asked, by which provider, and what you applied. Counts only.',
+                ),
+                onTap: () => showDialog<void>(context: context, builder: (_) => const _AiLogDialog()),
               ),
             ],
           );
@@ -477,6 +491,66 @@ class _SetupDialogState extends State<_SetupDialog> {
           )),
           child: const Text('Save'),
         ),
+      ],
+    );
+  }
+}
+
+final _aiLogProvider = FutureProvider<List<AiLogEntry>>((ref) async {
+  ref.watch(revisionProvider);
+  return readAiLog(ref.watch(sessionProvider).db);
+});
+
+class _AiLogDialog extends ConsumerWidget {
+  const _AiLogDialog();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    String when(DateTime t) =>
+        '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')} '
+        '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+    String what(AiLogEntry e) => switch (e.outcome) {
+      AiOutcome.answered => '${e.count} ${e.count == 1 ? 'suggestion' : 'suggestions'}',
+      AiOutcome.applied => 'You applied ${e.count}',
+      AiOutcome.failed => 'No answer: ${e.note}',
+    };
+    final log = ref.watch(_aiLogProvider);
+    return AlertDialog(
+      title: const Text('AI activity'),
+      content: SizedBox(
+        width: 520,
+        height: 420,
+        child: AsyncView(
+          log,
+          builder: (entries) => entries.isEmpty
+              ? const Center(child: Text('AI has not been asked anything on this device yet.'))
+              : ListView(
+                  children: [
+                    for (final e in entries)
+                      ListTile(
+                        dense: true,
+                        leading: Icon(switch (e.outcome) {
+                          AiOutcome.answered => Icons.auto_awesome,
+                          AiOutcome.applied => Icons.check_circle_outline,
+                          AiOutcome.failed => Icons.error_outline,
+                        }),
+                        title: Text('${e.feature} · ${what(e)}'),
+                        subtitle: Text('${when(e.at)} · ${e.provider}'),
+                      ),
+                  ],
+                ),
+        ),
+      ),
+      actions: [
+        if (log.value?.isNotEmpty ?? false)
+          TextButton(
+            onPressed: () async {
+              await clearAiLog(ref.read(sessionProvider).db);
+              ref.invalidate(_aiLogProvider);
+            },
+            child: const Text('Clear'),
+          ),
+        FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
       ],
     );
   }

@@ -1,4 +1,5 @@
 import 'package:artha/modules/finance/ai/ai_provider.dart';
+import 'package:artha/modules/finance/ai/suggestion_log.dart';
 import 'package:artha/modules/finance/ui/ai_settings.dart' show aiProviderProvider;
 import 'package:artha/modules/finance/domain/accounting.dart';
 import 'package:artha/modules/finance/domain/ledger.dart';
@@ -116,6 +117,11 @@ void main() {
     expect(find.textContaining('Groceries'), findsOneWidget);
     await app.tapText('Apply 1');
     expect(find.text('Filed 1 entry'), findsOneWidget);
+    final log = await readAiLog(app.session.db);
+    expect(
+      (log.first.outcome, log.first.feature, log.first.count),
+      (AiOutcome.applied, 'Suggest categories', 1),
+    );
     expect(find.text('All reviewed'), findsOneWidget);
 
     await app.tapText('Undo');

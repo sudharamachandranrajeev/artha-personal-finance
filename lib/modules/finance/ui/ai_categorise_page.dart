@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../ai/suggestion_log.dart' show logApplied;
 import '../ai/ai_provider.dart';
 import '../ai/categorise.dart';
 import '../domain/ledger.dart' show uncategorizedId;
@@ -74,6 +75,7 @@ class _AiCategorisePageState extends ConsumerState<AiCategorisePage> {
     final scope = ProviderScope.containerOf(context, listen: false);
     try {
       final r = await ref.mutate((s) => applyCategoryAdvice(s.ledger, chosen));
+      await logApplied(ref.read(sessionProvider).db, widget.ai, 'Suggest categories', r.changed);
       messenger.showSnackBar(
         SnackBar(
           content: Text('Filed ${r.changed} ${r.changed == 1 ? 'entry' : 'entries'}'),

@@ -150,6 +150,19 @@ String decodeStatement(List<int> b) {
 
 // ---- dates ----
 
+/// The dates read both day-first and month-first: the caller must ask
+/// the user and read the file again with the chosen order.
+class AmbiguousDatesException implements Exception, UserFacingError {
+  AmbiguousDatesException(this.sample);
+
+  /// A date from the file whose two readings differ, as written.
+  final String sample;
+  @override
+  String get message => 'Is $sample day-first or month-first?';
+  @override
+  String toString() => message;
+}
+
 const _months = {
   'jan': 1,
   'feb': 2,

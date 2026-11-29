@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- PDF statements from Indian banks and card issuers are now read: Narration, Withdrawal Amt.,
+  Deposit Amt., Closing Balance and Value Dt columns, lakh amounts (1,25,000.00), and card
+  statements that say "Credit Card No." or "Minimum Amount Due".
+- PDF dates such as 03/04/2026 are no longer assumed to be day-first. Artha reads every date on
+  the statement; if none settles it and the statement is not in pounds, rupees or euros, it asks.
 - New import formats: Excel (.xlsx), LibreOffice (.ods), ISO 20022 XML (camt.053/052/054),
   MT940/MT942, bank "Excel" downloads that are really web pages, and OFX or QIF inside a zip.
   camt and MT940 statements are checked against their own opening and closing balances.

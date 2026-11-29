@@ -17,7 +17,6 @@ import '../import/camt.dart';
 import '../import/csv_statement.dart';
 import '../import/mt940.dart';
 import '../import/import_service.dart';
-import '../import/ofx_qif.dart';
 import '../import/pdf_statement.dart';
 import '../import/pdf_text.dart';
 import '../import/spreadsheet.dart';
@@ -119,7 +118,15 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         final parsed = <ParsedStatement>[];
         for (final (file, data) in files) {
           try {
-            final st = await pdfInBackground(await readPdfLines(data));
+            final pdfLines = await readPdfLines(data);
+            ParsedStatement st;
+            try {
+              st = await pdfInBackground(pdfLines);
+            } on AmbiguousDatesException catch (e) {
+              final order = await _askDateOrder(e.sample);
+              if (order == null) throw StatementFormatException('Import cancelled');
+              st = await pdfInBackground(pdfLines, order: order);
+            }
             if (st.lines.isEmpty) throw StatementFormatException('No transactions found');
             parsed.add(st);
           } on StatementFormatException catch (e) {

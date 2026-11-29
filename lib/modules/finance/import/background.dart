@@ -27,7 +27,8 @@ Future<List<ParsedStatement>> ofxInBackground(String text, int scale) =>
 Future<List<ParsedStatement>> qifInBackground(String text, int scale, {DateOrder? order}) =>
     Isolate.run(() => parseQifStatements(text, scale, order: order));
 
-Future<ParsedStatement> pdfInBackground(List<PdfLine> lines) => Isolate.run(() => parsePdfStatement(lines));
+Future<ParsedStatement> pdfInBackground(List<PdfLine> lines, {DateOrder? order}) =>
+    Isolate.run(() => parsePdfStatement(lines, order: order));
 
 Future<ZipContent> zipInBackground(List<int> bytes) => Isolate.run(() => readZip(bytes));
 

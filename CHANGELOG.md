@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-- Google (Gemini CLI) now runs in its read-only plan mode, so it cannot run commands or change
-  files.
+- Google subscriptions now go through Antigravity (`agy`) instead of Gemini CLI: Google no longer
+  lets personal accounts sign in to Gemini CLI. It runs in plan mode with only an empty folder as
+  its workspace. If you had picked Google (Gemini CLI), Artha switches it to Antigravity.
 
 ## 0.2.0-beta.20
 

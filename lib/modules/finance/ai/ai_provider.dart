@@ -7,7 +7,7 @@
 ///   OpenAI-compatible service): full detail, but only after the user has
 ///   read and approved what is sent.
 /// * a subscription through its official command-line tool (Claude Code,
-///   Codex, Gemini CLI) on desktop; see cli_provider.dart. Also approved
+///   Codex, Antigravity) on desktop; see cli_provider.dart. Also approved
 ///   first.
 ///
 /// AI never writes to the ledger. It returns suggestions; the user applies
@@ -23,7 +23,7 @@ import 'package:http/http.dart' as http;
 import '../insights/assistant.dart' show AssistantException, assistantKeyName;
 
 /// What the user picked. Names are stored, so never rename one.
-enum AiMode { off, local, claude, openai, gemini, openrouter, custom, claudeCode, codex, geminiCli }
+enum AiMode { off, local, claude, openai, gemini, openrouter, custom, claudeCode, codex, antigravity }
 
 /// Device settings (local, not synced: addresses and tools are per machine).
 const aiModeSetting = 'ai.mode';
@@ -41,7 +41,10 @@ const defaultOllamaUrl = 'http://localhost:11434';
 /// The Claude key is shared with Ask Artha and lives in the keychain only.
 const aiClaudeKeyName = assistantKeyName;
 
-AiMode parseAiMode(String? s) => AiMode.values.firstWhere((m) => m.name == s, orElse: () => AiMode.off);
+AiMode parseAiMode(String? s) => s == 'geminiCli'
+    // Google moved subscriptions from Gemini CLI to Antigravity.
+    ? AiMode.antigravity
+    : AiMode.values.firstWhere((m) => m.name == s, orElse: () => AiMode.off);
 
 /// One request that must come back as JSON matching [schema].
 abstract interface class AiProvider {

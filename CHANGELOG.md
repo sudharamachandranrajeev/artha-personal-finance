@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.19
 
 - AI help can now use more providers. With your own API key: Claude, OpenAI, Google Gemini,
   OpenRouter or any OpenAI-format service (DeepSeek, Groq, Mistral, LM Studio...), with a

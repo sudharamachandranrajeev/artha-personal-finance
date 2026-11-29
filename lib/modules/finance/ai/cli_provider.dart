@@ -12,7 +12,8 @@
 /// The tools are agents that can read files and run commands, and a bank
 /// memo could carry instructions. So each run gets the least power the tool
 /// allows: Claude Code with no tools at all; Codex in its read-only sandbox
-/// with browser and app features off; every tool started in an empty
+/// with browser and app features off; Gemini CLI in its read-only plan
+/// mode; every tool started in an empty
 /// folder, with no user configuration. The text goes in on stdin, never on
 /// a command line, and the answer is checked like any other AI answer.
 library;
@@ -199,6 +200,9 @@ class CliProvider implements AiProvider {
           [
             '--output-format',
             'json',
+            // Read-only: no commands, no edits.
+            '--approval-mode',
+            'plan',
             if (m.isNotEmpty) ...['-m', m],
             '-p',
             'Follow the instructions above and answer with the JSON object only.',

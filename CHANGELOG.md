@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Google (Gemini CLI) now runs in its read-only plan mode, so it cannot run commands or change
+  files.
+
 ## 0.2.0-beta.20
 
 - AI activity (Settings → AI help): a list of when AI was asked, by which provider, how many

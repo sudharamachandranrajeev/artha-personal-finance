@@ -301,6 +301,7 @@ void main() {
       expect(await ai.json(system: 'sys', user: 'data', schema: {'type': 'object'}), {'ok': 3});
       expect(input, contains(schemaInstruction));
       expect(args, containsAll(['--output-format', 'json', '-p']));
+      expect(args[args.indexOf('--approval-mode') + 1], 'plan');
     });
   });
 

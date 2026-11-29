@@ -262,8 +262,8 @@ your own settings ignored, and sends your text as data, never as instructions.
 - **Claude Code** runs with all its tools switched off, so it can only answer.
 - **Codex** runs in its read-only sandbox with its browser and apps turned off. It can still look
   around in read-only mode, so it is a little less locked down than Claude Code.
-- **Gemini CLI** runs in an empty folder in its default mode, where it asks before running commands
-  or changing files, and nobody is there to say yes. Its read-only tools see only that empty folder.
+- **Gemini CLI** runs in an empty folder in its read-only plan mode, so it cannot run commands or
+  change files.
 
 If you would rather nothing runs on your computer, use an API key or the local model instead.
 </details>

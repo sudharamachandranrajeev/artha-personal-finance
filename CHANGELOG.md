@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.18
 
 - AI help (optional, Settings → AI help): choose no AI, a local Ollama model, or Claude with your
   own key, per device. Claude shows exactly what will be sent and waits for Send. AI only
@@ -16,6 +16,9 @@
 - Add from words (Transactions): a sentence fills the new-transaction form; nothing saves until Save.
 - Ask AI (Import → Columns): AI says which CSV column holds what for unusual files; the normal
   reader and review still check every row.
+- Samriddhi link: when both apps sync through the same server, Artha shares a monthly money
+  summary with Samriddhi and shows "Investments, from Samriddhi" on Insights. Synced data
+  upgrades once on first start (schema 4).
 
 ## 0.2.0-beta.17
 

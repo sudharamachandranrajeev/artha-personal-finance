@@ -371,6 +371,35 @@ class ImportService {
           ..openingDate = date;
       }
     }
+    // Tie-out: the books on the closing day, plus what this import adds,
+    // must equal the closing balance the statement prints. A gap means rows
+    // are missing on one side.
+    final closing = st.closingBalance, closingDay = st.closingDate;
+    if (closing != null && closingDay != null && existing.isNotEmpty) {
+      final before = (await ledger.balances(asOf: closingDay))[accountId]?.amount ?? 0;
+      final added = rows
+          .where(
+            (r) =>
+                (r.status == RowStatus.fresh || r.status == RowStatus.transfer) &&
+                r.line.date.compareTo(closingDay) <= 0,
+          )
+          .fold(0, (t, r) => t + r.line.amount);
+      final reanchored = plan.openingBalance == null
+          ? 0
+          : plan.openingBalance! -
+                ((existing.where((r) => r.read<String>('id') == '$accountId-opening').firstOrNull)?.read<int>(
+                      'amount',
+                    ) ??
+                    0);
+      final after = before + added + reanchored;
+      if (after != closing) {
+        plan.conflicts.add(
+          '${niceDate(closingDay)}: after this import the account would show ${money(after, code)}, '
+          'but the statement says ${money(closing, code)}. Rows may be missing from the file or from '
+          'Artha',
+        );
+      }
+    }
     final recorded = {
       for (final c in await (db.select(
         db.balanceChecks,

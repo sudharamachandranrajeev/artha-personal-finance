@@ -13,11 +13,14 @@ import '../ai/csv_map.dart';
 import '../domain/accounting.dart';
 import '../domain/ledger.dart';
 import '../import/background.dart';
+import '../import/camt.dart';
 import '../import/csv_statement.dart';
+import '../import/mt940.dart';
 import '../import/import_service.dart';
 import '../import/ofx_qif.dart';
 import '../import/pdf_statement.dart';
 import '../import/pdf_text.dart';
+import '../import/spreadsheet.dart';
 import '../import/statement.dart';
 import '../insights/categorizer.dart';
 import 'accounts_page.dart';
@@ -45,6 +48,10 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   /// How the account was chosen for a PDF: recognised, or new.
   String? _recognised;
 
+  /// Rows of a spreadsheet file (Excel, OpenDocument), read in place of
+  /// CSV text.
+  List<List<String>>? _sheet;
+
   /// The user confirmed a statement that prints no figures to check against.
   bool _confirmed = false;
 
@@ -64,7 +71,12 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       // Android greys out extensions it has no MIME type for (OFX, QIF), so
       // it shows every file; the format is read from the content anyway.
       type: Platform.isAndroid ? FileType.any : FileType.custom,
-      allowedExtensions: Platform.isAndroid ? null : const ['pdf', 'csv', 'tsv', 'txt', 'ofx', 'qfx', 'qif'],
+      allowedExtensions: Platform.isAndroid
+          ? null
+          : const [
+              'pdf', 'csv', 'tsv', 'txt', 'ofx', 'qfx', 'qif', 'xlsx', 'ods', 'xls', 'htm', 'html', //
+              'xml', 'sta', '940', 'mt940', 'zip',
+            ],
     );
     if (picked.isEmpty || !mounted) return;
     final files = <(PlatformFile, Uint8List)>[];
@@ -121,19 +133,38 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       if (mounted) setState(() => _busy = false);
       return;
     }
-    if (bytes.length > 3 && bytes[0] == 0x50 && bytes[1] == 0x4B) {
+    if (isLegacyOffice(bytes)) {
       return showError(
         context,
         StatementFormatException(
-          '${f.name} is an Excel or zip file, which Artha cannot read yet. '
-          'Save it as CSV from Excel, or download the CSV or OFX version from the bank.',
+          '${f.name} is an old-style Excel file (.xls). Open it in Excel or LibreOffice and save it '
+          'as .xlsx or CSV, then import that.',
         ),
       );
     }
-    final text = await decodeInBackground(bytes);
+    var text = '';
+    var name = f.name;
+    List<List<String>>? sheet;
+    if (isZip(bytes)) {
+      ZipContent? content;
+      await guarded(context, () async => content = await zipInBackground(bytes));
+      switch (content) {
+        case SheetRows(:final rows):
+          sheet = rows;
+        case ZippedText(name: final inner, text: final t):
+          text = t;
+          name = inner;
+        case null:
+          return;
+      }
+    } else {
+      text = await decodeInBackground(bytes);
+    }
+    if (!mounted) return;
     setState(() {
       _fileName = f.name;
-      _ext = ext;
+      _ext = name.contains('.') ? name.split('.').last.toLowerCase() : ext;
+      _sheet = sheet;
       _pdf = null;
       _recognised = null;
       _text = text;
@@ -152,10 +183,16 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     if (text == null || accountId == null) return;
     final scale = currencyInfo(_account!.commodityId).scale;
     await guarded(context, () async {
-      if (_ext == 'ofx' || _ext == 'qfx' || text.toUpperCase().contains('<OFX>')) {
+      if (_sheet == null && looksLikeCamt(text)) {
+        final st = await _pickStatement(await camtInBackground(text, scale));
+        if (st != null) await _reviewRecognised(st);
+      } else if (_sheet == null && looksLikeMt940(text)) {
+        final st = await _pickStatement(await mt940InBackground(text, scale));
+        if (st != null) await _reviewRecognised(st);
+      } else if (_sheet == null && (_ext == 'ofx' || _ext == 'qfx' || text.toUpperCase().contains('<OFX>'))) {
         final st = await _pickStatement(await ofxInBackground(text, scale));
         if (st != null) await _reviewRecognised(st);
-      } else if (_ext == 'qif' || text.trimLeft().startsWith('!')) {
+      } else if (_sheet == null && (_ext == 'qif' || text.trimLeft().startsWith('!'))) {
         List<ParsedStatement> all;
         try {
           all = await qifInBackground(text, scale);
@@ -167,7 +204,9 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         final st = await _pickStatement(all);
         if (st != null) await _reviewRecognised(st);
       } else {
-        final rows = await csvRowsInBackground(text);
+        final rows =
+            _sheet ??
+            (looksLikeHtmlTable(text) ? await htmlRowsInBackground(text) : await csvRowsInBackground(text));
         final saved = await ref.read(sessionProvider).ledger.pref<Map<String, Object?>?>(_prefKey, null);
         var mapping = saved == null ? null : CsvMapping.fromJson(saved);
         final width = rows.fold(0, (w, r) => r.length > w ? r.length : w);

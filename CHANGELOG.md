@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- New import formats: Excel (.xlsx), LibreOffice (.ods), ISO 20022 XML (camt.053/052/054),
+  MT940/MT942, bank "Excel" downloads that are really web pages, and OFX or QIF inside a zip.
+  camt and MT940 statements are checked against their own opening and closing balances.
 - Statement import is stricter. It now stops and tells you, instead of guessing:
   - when the dates could be day-first or month-first (is 03/04 3 April or 4 March?). You pick once.
   - when a running balance does not add up, naming the first row that breaks.

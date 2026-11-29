@@ -71,23 +71,56 @@ class _Column {
 }
 
 final _money = RegExp(
-  r'^\(?([-+]?)£?\$?€?(\d{1,3}(?:,\d{3})*|\d+)\.(\d{2})\)?(CR|DR|OD|-)?$',
+  r'^\(?([-+]?)(?:£|\$|€|₹|RS\.?|INR|GBP|USD|EUR)?([-+]?)(\d[\d,.]*)\)?(CR|DR|OD|-)?$',
   caseSensitive: false,
 );
 // HSBC marks overdrawn balances with a lone D.
 final _marker = RegExp(r'^(CR|DR|OD|D)$', caseSensitive: false);
 
-/// A money token: its value in pence and whether it is marked as a debit
-/// ("-", "DR", "OD", brackets) or credit ("CR").
+/// A money token: its value in minor units and whether it is marked as a
+/// debit ("-", "DR", "OD", brackets) or credit ("CR"). Reads UK/US
+/// "1,234.56", Indian lakh grouping "1,23,456.78", European "1.234,56", with
+/// £ $ € ₹ Rs INR in front. The decimals must match [scale] exactly.
 ({int value, bool? credit})? _amount(String s, int scale) {
-  final m = _money.firstMatch(s.replaceAll('£ ', '£'));
-  if (m == null || scale != 2) return null;
-  final value = int.parse(m.group(2)!.replaceAll(',', '')) * 100 + int.parse(m.group(3)!);
+  final m = _money.firstMatch(cleanAmount(s).replaceAll(' ', ''));
+  if (m == null || scale < 1) return null;
+  final value = _grouped(m.group(3)!, scale);
+  if (value == null) return null;
   final mark = (m.group(4) ?? '').toUpperCase();
+  final minus = m.group(1) == '-' || m.group(2) == '-';
   bool? credit;
-  if (m.group(1) == '-' || mark == '-' || mark == 'DR' || mark == 'OD' || s.startsWith('(')) credit = false;
-  if (mark == 'CR' || m.group(1) == '+') credit = true;
+  if (minus || mark == '-' || mark == 'DR' || mark == 'OD' || s.trimLeft().startsWith('(')) credit = false;
+  if (mark == 'CR' || m.group(1) == '+' || m.group(2) == '+') credit = true;
   return (value: value, credit: credit);
+}
+
+/// [_amount] for tests.
+({int value, bool? credit})? pdfAmount(String s, int scale) => _amount(s, scale);
+
+/// "1,234.56" / "1,23,456.78" / "1.234,56" / "1234.56" in minor units, or
+/// null when the grouping is not a real one (so a date or a code is never
+/// read as money).
+int? _grouped(String n, int scale) {
+  if (n.length <= scale + 1) return null;
+  final sep = n[n.length - scale - 1];
+  if (sep != '.' && sep != ',') return null;
+  final frac = n.substring(n.length - scale);
+  final whole = n.substring(0, n.length - scale - 1);
+  if (!RegExp(r'^\d+$').hasMatch(frac)) return null;
+  final group = sep == '.' ? ',' : '.';
+  if (whole.contains(sep)) return null;
+  final parts = whole.split(group);
+  final ok =
+      parts.length == 1 ||
+      // 1,234,567: threes after the first.
+      (parts.first.length <= 3 && parts.skip(1).every((p) => p.length == 3)) ||
+      // 1,23,45,678 (Indian, comma groups only): threes last, twos before.
+      (group == ',' &&
+          parts.first.length <= 2 &&
+          parts.last.length == 3 &&
+          parts.skip(1).take(parts.length - 2).every((p) => p.length == 2));
+  if (!ok || parts.any((p) => p.isEmpty || !RegExp(r'^\d+$').hasMatch(p))) return null;
+  return int.parse(parts.join()) * pow10(scale).toInt() + int.parse(frac);
 }
 
 String _norm(String s) =>

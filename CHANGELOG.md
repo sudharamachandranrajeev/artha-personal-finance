@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Statement import is stricter. It now stops and tells you, instead of guessing:
+  - when the dates could be day-first or month-first (is 03/04 3 April or 4 March?). You pick once.
+  - when a running balance does not add up, naming the first row that breaks.
+  - when a row has a date or amount Artha cannot read, or the file mixes currencies.
+  - when the statement's closing balance does not match your books after the import. You can
+    tick to import anyway.
+- Fixed: a bank reusing a reference number (such as cheque "000000") no longer drops a
+  different payment as a duplicate.
+- Fixed: minus signs written as dashes (−, –), "Dr."/"Cr" and DR/CR columns now set the sign.
+- OFX and QIF files with several accounts: you pick which one goes into the account. Investment
+  sections are left out.
+- CSV: the separator is chosen from most of the lines; spaces around quoted fields are fine.
+- PDF: Indian lakh grouping (1,23,456.78), ₹/Rs/INR and European amounts (1.234,56) are read.
+- Files in UTF-16 (Excel "Unicode text") and Windows-1252 are read correctly.
+- Two-digit years such as '45 are read as 2045, not 1945.
+
 ## 0.2.0-beta.21
 
 - Google subscriptions now go through Antigravity (`agy`) instead of Gemini CLI: Google no longer

@@ -45,6 +45,9 @@ class _ImportPageState extends ConsumerState<ImportPage> {
 
   /// The user confirmed a statement that prints no figures to check against.
   bool _confirmed = false;
+
+  /// The user saw that balances differ and imports anyway.
+  bool _acceptDiff = false;
   List<List<String>>? _csv;
   CsvMapping? _mapping;
   ImportPlan? _plan;
@@ -93,6 +96,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         _pdf = null;
         _recognised = null;
         _confirmed = false;
+        _acceptDiff = false;
         _busy = true;
       });
       await guarded(context, () async {
@@ -113,14 +117,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       if (mounted) setState(() => _busy = false);
       return;
     }
-    String text;
-    try {
-      text = utf8.decode(bytes);
-    } on FormatException {
-      // Some banks still export Windows-1252; keep what decodes.
-      text = latin1.decode(bytes);
-    }
-    if (text.startsWith('﻿')) text = text.substring(1);
+    final text = decodeStatement(bytes);
     setState(() {
       _fileName = f.name;
       _ext = ext;
@@ -143,9 +140,19 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     final scale = currencyInfo(_account!.commodityId).scale;
     await guarded(context, () async {
       if (_ext == 'ofx' || _ext == 'qfx' || text.toUpperCase().contains('<OFX>')) {
-        await _review(parseOfx(text, scale));
-      } else if (_ext == 'qif' || text.trimLeft().startsWith('!Type')) {
-        await _review(parseQif(text, scale));
+        final st = await _pickStatement(parseOfxStatements(text, scale));
+        if (st != null) await _review(st);
+      } else if (_ext == 'qif' || text.trimLeft().startsWith('!')) {
+        List<ParsedStatement> all;
+        try {
+          all = parseQifStatements(text, scale);
+        } on AmbiguousDatesException catch (e) {
+          final order = await _askDateOrder(e.sample);
+          if (order == null) return;
+          all = parseQifStatements(text, scale, order: order);
+        }
+        final st = await _pickStatement(all);
+        if (st != null) await _review(st);
       } else {
         final rows = parseCsv(text);
         final saved = await ref.read(sessionProvider).ledger.pref<Map<String, Object?>?>(_prefKey, null);
@@ -164,12 +171,94 @@ class _ImportPageState extends ConsumerState<ImportPage> {
           await _aiColumns(rows);
           return;
         }
+        if (!mapping.dateOrderConfirmed) {
+          final m = mapping;
+          final sample = rows
+              .skip(m.headerRow + 1)
+              .map((r) => m.date < r.length ? r[m.date].trim() : '')
+              .firstWhere(
+                (d) => parseDate(d, DateOrder.dmy) != parseDate(d, DateOrder.mdy),
+                orElse: () => '',
+              );
+          final order = sample.isEmpty ? null : await _askDateOrder(sample);
+          if (order != null) {
+            m
+              ..dateOrder = order
+              ..dateOrderConfirmed = true;
+          }
+        }
         setState(() {
           _csv = rows;
           _mapping = mapping;
         });
       }
     });
+  }
+
+  /// "Is 03/04/2026 3 April or 4 March?" Null when the user cancels.
+  Future<DateOrder?> _askDateOrder(String sample) {
+    String reading(DateOrder o) {
+      final d = parseDate(sample, o);
+      return d == null ? '?' : niceDate(d);
+    }
+
+    return showDialog<DateOrder>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Which date format?'),
+        content: Text(
+          'The dates in this file could be day-first or month-first, and Artha will not guess. '
+          'How should "$sample" be read?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton.tonal(
+            onPressed: () => Navigator.pop(context, DateOrder.dmy),
+            child: Text(reading(DateOrder.dmy)),
+          ),
+          FilledButton.tonal(
+            onPressed: () => Navigator.pop(context, DateOrder.mdy),
+            child: Text(reading(DateOrder.mdy)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// One statement from a file that may hold several accounts. With more
+  /// than one, the user picks which goes into the chosen account.
+  Future<ParsedStatement?> _pickStatement(List<ParsedStatement> all) async {
+    if (all.length == 1) return all.single;
+    final cur = _account!.commodityId;
+    String name(ParsedStatement st) => [
+      if (st.institution != null) st.institution!,
+      if (st.accountNumber != null) 'account ${st.accountNumber}',
+      if (st.isCard) 'card',
+    ].join(' · ');
+    return showDialog<ParsedStatement>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text('This file holds ${all.length} accounts. Which one goes into ${_account!.name}?'),
+        children: [
+          for (final (i, st) in all.indexed)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, st),
+              child: ListTile(
+                title: Text(name(st).isEmpty ? 'Account ${i + 1}' : name(st)),
+                subtitle: Text(
+                  '${st.lines.length} transactions'
+                  '${st.lines.isEmpty ? '' : ', ${niceDate(st.lines.first.date)} to ${niceDate(st.lines.last.date)}'}'
+                  '${st.currency != null && st.currency != cur ? ' · in ${st.currency}' : ''}',
+                ),
+              ),
+            ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 8, 24, 0),
+            child: Text('Import the file again for each of the other accounts.'),
+          ),
+        ],
+      ),
+    );
   }
 
   /// Asks the AI provider which column holds what. The answer only fills
@@ -238,13 +327,19 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       }
     }
     final plan = await service.plan(_accountId!, st);
-    setState(() => _plan = plan);
+    setState(() {
+      _plan = plan;
+      _acceptDiff = false;
+    });
   }
 
   Future<void> _review(ParsedStatement st) async {
     if (st.lines.isEmpty) throw StatementFormatException('No transactions found in the file');
     final plan = await ImportService(ref.read(sessionProvider).ledger).plan(_accountId!, st);
-    setState(() => _plan = plan);
+    setState(() {
+      _plan = plan;
+      _acceptDiff = false;
+    });
   }
 
   Future<void> _commit() async {
@@ -418,7 +513,11 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                     DropdownMenuItem(value: DateOrder.mdy, child: Text('Month/Day/Year')),
                     DropdownMenuItem(value: DateOrder.ymd, child: Text('Year-Month-Day')),
                   ],
-                  onChanged: (v) => setState(() => m.dateOrder = v!),
+                  onChanged: (v) => setState(
+                    () => m
+                      ..dateOrder = v!
+                      ..dateOrderConfirmed = true,
+                  ),
                 ),
               ),
               SizedBox(
@@ -501,7 +600,12 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     final isPdf = _pdf != null;
     // A PDF imports only when its own figures agree with the rows read, or,
     // when it prints none, once the user has checked it.
-    final blocked = isPdf && (p.statement.problems.isNotEmpty || (!p.statement.verified && !_confirmed));
+    // Nothing imports while a problem stands (rows that do not add up, an
+    // unreadable row, mixed currencies, an unanswered date question).
+    final blocked =
+        p.statement.problems.isNotEmpty ||
+        (isPdf && !p.statement.verified && !_confirmed) ||
+        (p.conflicts.isNotEmpty && !_acceptDiff);
     (Status, String) label(RowStatus s) => switch (s) {
       RowStatus.fresh => (Status.info, 'New'),
       RowStatus.duplicate => (Status.warning, 'Already imported'),
@@ -517,11 +621,23 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (p.createsAccount) _newAccountPanel(p),
-          if (isPdf) _checksPanel(p.statement),
+          if (isPdf || p.statement.problems.isNotEmpty || p.statement.checks.isNotEmpty)
+            _checksPanel(p.statement, isPdf: isPdf),
           for (final c in p.conflicts)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: StatusLabel(Status.warning, 'Balance differs from one already recorded. $c'),
+              child: StatusLabel(Status.warning, 'Balances do not agree. $c.'),
+            ),
+          if (p.conflicts.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _acceptDiff,
+                onChanged: (v) => setState(() => _acceptDiff = v!),
+                title: const Text('I have checked this. Import anyway and fix the difference later.'),
+              ),
             ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -708,7 +824,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   }
 
   /// What the statement's own figures say about the rows read from it.
-  Widget _checksPanel(ParsedStatement st) => Padding(
+  Widget _checksPanel(ParsedStatement st, {required bool isPdf}) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -716,14 +832,17 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         for (final c in st.checks) StatusLabel(Status.good, c),
         for (final pr in st.problems) StatusLabel(Status.critical, pr),
         if (st.problems.isNotEmpty)
-          const Padding(
-            padding: EdgeInsets.only(top: 4),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
             child: Text(
-              'Artha read rows that do not add up to the statement\'s own figures, so it will not import '
-              'them. Use the bank\'s CSV or OFX download for this account instead.',
+              isPdf
+                  ? 'Artha read rows that do not add up to the statement\'s own figures, so it will not '
+                        'import them. Use the bank\'s CSV or OFX download for this account instead.'
+                  : 'Nothing is imported until this is sorted out. Check the file, or download it again '
+                        'from the bank.',
             ),
           )
-        else if (st.checks.isEmpty)
+        else if (isPdf && st.checks.isEmpty)
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
@@ -752,6 +871,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
               _pdf = null;
               _recognised = null;
               _confirmed = false;
+              _acceptDiff = false;
               _text = null;
               _fileName = null;
               _csv = null;

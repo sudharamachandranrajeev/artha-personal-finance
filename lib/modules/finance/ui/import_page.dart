@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:brahma_core/brahma_core.dart';
@@ -11,6 +12,7 @@ import '../../../db/database.dart';
 import '../ai/csv_map.dart';
 import '../domain/accounting.dart';
 import '../domain/ledger.dart';
+import '../import/background.dart';
 import '../import/csv_statement.dart';
 import '../import/import_service.dart';
 import '../import/ofx_qif.dart';
@@ -59,8 +61,10 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   Future<void> _pick() async {
     final picked = await FilePicker.pickFiles(
       dialogTitle: 'Choose statements (select several PDFs to import a whole period)',
-      type: FileType.custom,
-      allowedExtensions: const ['pdf', 'csv', 'txt', 'ofx', 'qfx', 'qif'],
+      // Android greys out extensions it has no MIME type for (OFX, QIF), so
+      // it shows every file; the format is read from the content anyway.
+      type: Platform.isAndroid ? FileType.any : FileType.custom,
+      allowedExtensions: Platform.isAndroid ? null : const ['pdf', 'csv', 'tsv', 'txt', 'ofx', 'qfx', 'qif'],
     );
     if (picked.isEmpty || !mounted) return;
     final files = <(PlatformFile, Uint8List)>[];
@@ -103,7 +107,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         final parsed = <ParsedStatement>[];
         for (final (file, data) in files) {
           try {
-            final st = parsePdfStatement(await readPdfLines(data));
+            final st = await pdfInBackground(await readPdfLines(data));
             if (st.lines.isEmpty) throw StatementFormatException('No transactions found');
             parsed.add(st);
           } on StatementFormatException catch (e) {
@@ -117,7 +121,16 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       if (mounted) setState(() => _busy = false);
       return;
     }
-    final text = decodeStatement(bytes);
+    if (bytes.length > 3 && bytes[0] == 0x50 && bytes[1] == 0x4B) {
+      return showError(
+        context,
+        StatementFormatException(
+          '${f.name} is an Excel or zip file, which Artha cannot read yet. '
+          'Save it as CSV from Excel, or download the CSV or OFX version from the bank.',
+        ),
+      );
+    }
+    final text = await decodeInBackground(bytes);
     setState(() {
       _fileName = f.name;
       _ext = ext;
@@ -140,21 +153,21 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     final scale = currencyInfo(_account!.commodityId).scale;
     await guarded(context, () async {
       if (_ext == 'ofx' || _ext == 'qfx' || text.toUpperCase().contains('<OFX>')) {
-        final st = await _pickStatement(parseOfxStatements(text, scale));
-        if (st != null) await _review(st);
+        final st = await _pickStatement(await ofxInBackground(text, scale));
+        if (st != null) await _reviewRecognised(st);
       } else if (_ext == 'qif' || text.trimLeft().startsWith('!')) {
         List<ParsedStatement> all;
         try {
-          all = parseQifStatements(text, scale);
+          all = await qifInBackground(text, scale);
         } on AmbiguousDatesException catch (e) {
           final order = await _askDateOrder(e.sample);
           if (order == null) return;
-          all = parseQifStatements(text, scale, order: order);
+          all = await qifInBackground(text, scale, order: order);
         }
         final st = await _pickStatement(all);
-        if (st != null) await _review(st);
+        if (st != null) await _reviewRecognised(st);
       } else {
-        final rows = parseCsv(text);
+        final rows = await csvRowsInBackground(text);
         final saved = await ref.read(sessionProvider).ledger.pref<Map<String, Object?>?>(_prefKey, null);
         var mapping = saved == null ? null : CsvMapping.fromJson(saved);
         final width = rows.fold(0, (w, r) => r.length > w ? r.length : w);
@@ -298,7 +311,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       );
     }
     final ok = await guarded(context, () async {
-      final st = m.apply(_csv!, currencyInfo(_account!.commodityId).scale);
+      final st = await csvApplyInBackground(m, _csv!, currencyInfo(_account!.commodityId).scale);
       await _review(st);
     });
     // Remember the mapping for this account, on every device.
@@ -331,6 +344,22 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       _plan = plan;
       _acceptDiff = false;
     });
+  }
+
+  /// [_review], into the account the statement's own number names when
+  /// that is a different one from the account chosen.
+  Future<void> _reviewRecognised(ParsedStatement st) async {
+    if (st.accountNumber != null) {
+      final matches = await ImportService(ref.read(sessionProvider).ledger).matchAccounts(st);
+      final match = matches.where((a) => a.commodityId == _account!.commodityId).firstOrNull;
+      if (match != null && match.id != _accountId) {
+        setState(() {
+          _accountId = match.id;
+          _recognised = 'Recognised as ${match.name} from its account number.';
+        });
+      }
+    }
+    await _review(st);
   }
 
   Future<void> _review(ParsedStatement st) async {

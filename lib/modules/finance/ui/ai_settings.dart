@@ -24,12 +24,12 @@ OpenAiService? serviceOf(AiMode m) => switch (m) {
 CliTool? toolOf(AiMode m) => switch (m) {
   AiMode.claudeCode => CliTool.claudeCode,
   AiMode.codex => CliTool.codex,
-  AiMode.geminiCli => CliTool.geminiCli,
+  AiMode.antigravity => CliTool.antigravity,
   _ => null,
 };
 
 const apiModes = [AiMode.claude, AiMode.openai, AiMode.gemini, AiMode.openrouter, AiMode.custom];
-const cliModes = [AiMode.claudeCode, AiMode.codex, AiMode.geminiCli];
+const cliModes = [AiMode.claudeCode, AiMode.codex, AiMode.antigravity];
 
 String aiTitle(AiMode m) => switch (m) {
   AiMode.off => 'No AI help',
@@ -37,7 +37,7 @@ String aiTitle(AiMode m) => switch (m) {
   AiMode.claude => 'Claude',
   AiMode.claudeCode => 'Claude Pro or Max (Claude Code)',
   AiMode.codex => 'ChatGPT Plus or Pro (Codex)',
-  AiMode.geminiCli => 'Google (Gemini CLI)',
+  AiMode.antigravity => 'Google AI Pro or Ultra (Antigravity)',
   _ => serviceOf(m)!.title,
 };
 

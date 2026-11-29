@@ -3,7 +3,7 @@
 ///
 /// * Claude Pro/Max: Claude Code (`claude`)
 /// * ChatGPT Plus/Pro: OpenAI Codex CLI (`codex`)
-/// * Google: Gemini CLI (`gemini`)
+/// * Google AI Pro/Ultra: Antigravity CLI (`agy`)
 ///
 /// These services do not let other apps sign in with a subscription, so
 /// Artha runs the official tool for one question and reads its answer.
@@ -12,8 +12,9 @@
 /// The tools are agents that can read files and run commands, and a bank
 /// memo could carry instructions. So each run gets the least power the tool
 /// allows: Claude Code with no tools at all; Codex in its read-only sandbox
-/// with browser and app features off; Gemini CLI in its read-only plan
-/// mode; every tool started in an empty
+/// with browser and app features off; Antigravity in plan mode with only
+/// the empty folder as its workspace, so anything needing approval is
+/// refused; every tool started in an empty
 /// folder, with no user configuration. The text goes in on stdin, never on
 /// a command line, and the answer is checked like any other AI answer.
 library;
@@ -30,7 +31,7 @@ import 'ai_provider.dart';
 enum CliTool {
   claudeCode('claude', 'Claude Code', 'your Claude plan', 'https://claude.com/claude-code'),
   codex('codex', 'Codex', 'your ChatGPT plan', 'https://developers.openai.com/codex/cli'),
-  geminiCli('gemini', 'Gemini CLI', 'your Google account', 'https://github.com/google-gemini/gemini-cli');
+  antigravity('agy', 'Antigravity', 'your Google AI plan', 'https://antigravity.google/docs/getting-started');
 
   const CliTool(this.command, this.title, this.plan, this.installFrom);
   final String command;
@@ -91,6 +92,7 @@ String? locateCli(CliTool tool, {Map<String, String>? env}) {
     p.join(home, '.local', 'bin'),
     if (windows) ...[
       p.join(e['LOCALAPPDATA'] ?? '', 'Programs', 'OpenAI', 'Codex', 'bin'),
+      p.join(e['LOCALAPPDATA'] ?? '', 'agy', 'bin'),
       p.join(e['APPDATA'] ?? '', 'npm'),
     ] else ...[
       p.join(home, '.npm-global', 'bin'),
@@ -196,18 +198,32 @@ class CliProvider implements AiProvider {
           ],
           '$instructions\n\n$user',
         ),
-        CliTool.geminiCli => (
+        CliTool.antigravity => (
           [
+            // The text goes in on stdin as a stream-json message, never as an
+            // argument; the answer comes back as stream-json events.
+            '--input-format',
+            'stream-json',
             '--output-format',
-            'json',
-            // Read-only: no commands, no edits.
-            '--approval-mode',
+            'stream-json',
+            '--json-schema',
+            await _write(tmp, 'schema.json', jsonEncode(schema)),
+            // Plan mode, and only the empty folder as its workspace: reads
+            // elsewhere, commands and edits all need approval, which a
+            // headless run refuses.
+            '--mode',
             'plan',
-            if (m.isNotEmpty) ...['-m', m],
-            '-p',
-            'Follow the instructions above and answer with the JSON object only.',
+            '--add-dir',
+            work.path,
+            '--disable-slash-commands',
+            '--print-timeout',
+            '10m',
+            if (m.isNotEmpty) ...['--model', m],
           ],
-          '$withSchema\n\n$user',
+          '${jsonEncode({
+            'event': 'user',
+            'message': {'content': '$instructions\n\n$user'},
+          })}\n',
         ),
       };
       if (shell && !args.every(_shellSafe.hasMatch)) {
@@ -227,7 +243,7 @@ class CliProvider implements AiProvider {
       return switch (tool) {
         CliTool.claudeCode => _claude(r),
         CliTool.codex => await _codex(r, File(p.join(tmp.path, 'answer.txt'))),
-        CliTool.geminiCli => _gemini(r),
+        CliTool.antigravity => _antigravity(r),
       };
     } finally {
       await tmp.delete(recursive: true).catchError((_) => tmp);
@@ -276,16 +292,31 @@ class CliProvider implements AiProvider {
     return looseJsonObject(await answer.readAsString(), tool.title);
   }
 
-  Map<String, Object?> _gemini(CliResult r) {
-    final Object? out;
-    try {
-      out = jsonDecode(r.stdout);
-    } on FormatException {
-      _failed(r.stderr.isEmpty ? r.stdout : r.stderr);
+  /// The final `result` event (or a plain json envelope): status,
+  /// response, structured_output, error.
+  Map<String, Object?> _antigravity(CliResult r) {
+    Map<String, Object?>? envelope;
+    for (final line in const LineSplitter().convert(r.stdout)) {
+      final Object? event;
+      try {
+        event = jsonDecode(line);
+      } on FormatException {
+        continue;
+      }
+      switch (event) {
+        case {'result': final Map<String, Object?> e}:
+          envelope = e;
+        case {'status': String _}:
+          envelope = event as Map<String, Object?>;
+      }
     }
-    return switch (out) {
-      {'error': {'message': final String m}} => _failed(m),
-      {'response': final String text} when r.exitCode == 0 => looseJsonObject(text, tool.title),
+    return switch (envelope) {
+      {'status': 'SUCCESS', 'structured_output': final Map<String, Object?> o} => o,
+      {'status': 'SUCCESS', 'response': final String text} when text.isNotEmpty => looseJsonObject(
+        text,
+        tool.title,
+      ),
+      {'error': final String e} when e.isNotEmpty => _failed(e),
       _ => _failed(r.stderr.isEmpty ? r.stdout : r.stderr),
     };
   }

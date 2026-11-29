@@ -264,10 +264,10 @@ void main() {
         () => ai.json(system: 's', user: 'u', schema: {}),
         throwsA(predicate((e) => '$e'.contains('not signed in'))),
       );
-      final missing = CliProvider(CliTool.geminiCli, locate: (_) => null);
+      final missing = CliProvider(CliTool.antigravity, locate: (_) => null);
       expect(
         () => missing.json(system: 's', user: 'u', schema: {}),
-        throwsA(predicate((e) => '$e'.contains('Gemini CLI is not installed'))),
+        throwsA(predicate((e) => '$e'.contains('Antigravity is not installed'))),
       );
     });
 
@@ -292,16 +292,54 @@ void main() {
       expect(input, endsWith('data'));
     });
 
-    test('Gemini CLI gets the schema in its instructions', () async {
+    test('Antigravity gets the text as a stream-json message in plan mode', () async {
       final ai = CliProvider(
-        CliTool.geminiCli,
-        locate: (_) => 'gemini-bin',
-        runner: runner((_) => (exitCode: 0, stdout: '{"response":"Here:\\n{\\"ok\\":3}"}', stderr: '')),
+        CliTool.antigravity,
+        locate: (_) => 'agy-bin',
+        runner: runner((a) {
+          expect(File(a[a.indexOf('--json-schema') + 1]).readAsStringSync(), '{"type":"object"}');
+          expect(Directory(a[a.indexOf('--add-dir') + 1]).listSync(), isEmpty);
+          return (
+            exitCode: 0,
+            stdout: [
+              jsonEncode({'event': 'init', 'cwd': 'x'}),
+              jsonEncode({
+                'event': 'result',
+                'result': {
+                  'status': 'SUCCESS',
+                  'response': '{"ok":3}',
+                  'structured_output': {'ok': 3},
+                },
+              }),
+            ].join('\n'),
+            stderr: '',
+          );
+        }),
       );
       expect(await ai.json(system: 'sys', user: 'data', schema: {'type': 'object'}), {'ok': 3});
-      expect(input, contains(schemaInstruction));
-      expect(args, containsAll(['--output-format', 'json', '-p']));
-      expect(args[args.indexOf('--approval-mode') + 1], 'plan');
+      expect(args[args.indexOf('--mode') + 1], 'plan');
+      expect(args[args.indexOf('--input-format') + 1], 'stream-json');
+      expect(args, isNot(contains('-p')));
+      final message = jsonDecode(input) as Map<String, Object?>;
+      expect(message['event'], 'user');
+      expect(((message['message'] as Map)['content'] as String), allOf(startsWith('sys'), endsWith('data')));
+
+      final signedOut = CliProvider(
+        CliTool.antigravity,
+        locate: (_) => 'agy-bin',
+        runner: runner(
+          (_) => (
+            exitCode: 1,
+            stdout: jsonEncode({'status': 'ERROR', 'response': '', 'error': 'authentication required'}),
+            stderr: '',
+          ),
+        ),
+      );
+      expect(
+        () => signedOut.json(system: 's', user: 'u', schema: {}),
+        throwsA(predicate((e) => '$e'.contains('Antigravity is not signed in'))),
+      );
+      expect(parseAiMode('geminiCli'), AiMode.antigravity);
     });
   });
 

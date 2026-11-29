@@ -238,10 +238,10 @@ Open **Settings → AI help** and pick one:
   Tap the pencil next to it, paste your key, tap **Load models** and pick one, then **Save**. The
   key stays in this device's keychain. You pay the service for what you use.
 - **Your subscription (this computer only)** – **Claude Pro or Max**, **ChatGPT Plus or Pro**, or
-  **Google (Gemini CLI)**. These use the service's own free tool on your Windows or Linux computer:
-  Claude Code, Codex or Gemini CLI. Install it once, open a terminal, type its name (`claude`,
-  `codex` or `gemini`) and sign in. Then pick it in Artha. Questions count toward your plan's
-  limits; no extra bill.
+  **Google AI Pro or Ultra**. These use the service's own free tool on your Windows or Linux
+  computer: Claude Code, Codex or Antigravity. Install it once, open a terminal, type its name
+  (`claude`, `codex` or `agy`) and sign in. For Antigravity, pick **Google OAuth** in the browser.
+  Then pick it in Artha. Questions count toward your plan's limits; no extra bill.
 
 With anything other than the local model, Artha first shows you exactly what will be sent, and
 nothing leaves until you tap **Send**.
@@ -254,7 +254,7 @@ It keeps counts only, never your transactions, and stays on this device.
 </details>
 
 <details>
-<summary><b>Is it safe to let Artha use Claude Code, Codex or Gemini CLI?</b></summary>
+<summary><b>Is it safe to let Artha use Claude Code, Codex or Antigravity?</b></summary>
 
 These tools can normally read files and run commands. Artha starts them in an empty folder, with
 your own settings ignored, and sends your text as data, never as instructions.
@@ -262,8 +262,8 @@ your own settings ignored, and sends your text as data, never as instructions.
 - **Claude Code** runs with all its tools switched off, so it can only answer.
 - **Codex** runs in its read-only sandbox with its browser and apps turned off. It can still look
   around in read-only mode, so it is a little less locked down than Claude Code.
-- **Gemini CLI** runs in an empty folder in its read-only plan mode, so it cannot run commands or
-  change files.
+- **Antigravity** runs in plan mode with only an empty folder as its workspace. Reading other files,
+  running commands and changing files all need approval, and Artha never gives it.
 
 If you would rather nothing runs on your computer, use an API key or the local model instead.
 </details>

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- AI activity (Settings → AI help): a list of when AI was asked, by which provider, how many
+  suggestions came back and how many you applied. It keeps counts only, never what was sent,
+  stays on this device, and keeps the last 200. **Clear** empties it.
+
 ## 0.2.0-beta.19
 
 - AI help can now use more providers. With your own API key: Claude, OpenAI, Google Gemini,

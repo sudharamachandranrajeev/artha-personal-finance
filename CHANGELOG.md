@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.21
 
 - Google subscriptions now go through Antigravity (`agy`) instead of Gemini CLI: Google no longer
   lets personal accounts sign in to Gemini CLI. It runs in plan mode with only an empty folder as

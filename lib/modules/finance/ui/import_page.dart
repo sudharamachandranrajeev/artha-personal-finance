@@ -19,7 +19,7 @@ import '../import/pdf_text.dart';
 import '../import/statement.dart';
 import '../insights/categorizer.dart';
 import 'accounts_page.dart';
-import 'books_check_page.dart' show aiProviderProvider, approveSend, askWithProgress;
+import 'ai_settings.dart' show aiProviderProvider, approveSend, askWithProgress;
 import 'common.dart';
 import 'rules_page.dart';
 

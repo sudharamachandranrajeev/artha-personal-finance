@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- AI help can now use more providers. With your own API key: Claude, OpenAI, Google Gemini,
+  OpenRouter or any OpenAI-format service (DeepSeek, Groq, Mistral, LM Studio...), with a
+  **Load models** list. With a subscription, on Windows and Linux: Claude Pro or Max through
+  Claude Code, ChatGPT Plus or Pro through Codex, and Google through Gemini CLI. Every provider
+  except the local model shows what will be sent and waits for **Send**.
+
 ## 0.2.0-beta.18
 
 - AI help (optional, Settings → AI help): choose no AI, a local Ollama model, or Claude with your

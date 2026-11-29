@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../ai/draft_entry.dart';
 import '../domain/ledger.dart' show uncategorizedId;
-import 'books_check_page.dart' show aiProviderProvider, approveSend, askWithProgress;
+import 'ai_settings.dart' show aiProviderProvider, approveSend, askWithProgress;
 import 'entry_editor.dart';
 
 /// Asks for a sentence, turns it into a draft and opens the entry form with

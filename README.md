@@ -46,8 +46,9 @@ bank's own records too.
   safety-first plan, plus live UK interest and inflation rates. You can switch the news off.
 - 🤖 **Ask Artha** (optional) – ask a money question and get a short answer from Claude, using your
   own Anthropic key. It sees rounded figures only, never names.
-- 🧮 **AI help with the books** (optional, off until you choose) – **Check my books** finds why an
-  account does not match its statement, a month-end list keeps you on track, and AI can suggest
+- 🧮 **AI help with the books** (optional, off until you choose: a free local model, your own API
+  key, or your Claude, ChatGPT or Google subscription) – **Check my books** finds why an account
+  does not match its statement, a month-end list keeps you on track, and AI can suggest
   categories and rules, read odd CSV files, or fill a new transaction from a sentence such as
   "paid £42.50 at Tesco from Monzo yesterday". AI only suggests: you approve every change, and you
   can undo it.
@@ -232,11 +233,36 @@ Open **Settings → AI help** and pick one:
   plain arithmetic.
 - **Local model (Ollama)** – free and private. Install [Ollama](https://ollama.com), run
   `ollama pull llama3.1`, then pick this. Your data stays on your own computer or home network.
-- **Claude** – uses your own Anthropic key (billed to you). Before anything is sent, Artha shows
-  you exactly what will go, and nothing leaves until you tap **Send**.
+- **Your own API key (pay per use)** – **Claude**, **OpenAI**, **Google Gemini**, **OpenRouter**,
+  or a **Custom service** that speaks the OpenAI format (DeepSeek, Groq, Mistral, LM Studio...).
+  Tap the pencil next to it, paste your key, tap **Load models** and pick one, then **Save**. The
+  key stays in this device's keychain. You pay the service for what you use.
+- **Your subscription (this computer only)** – **Claude Pro or Max**, **ChatGPT Plus or Pro**, or
+  **Google (Gemini CLI)**. These use the service's own free tool on your Windows or Linux computer:
+  Claude Code, Codex or Gemini CLI. Install it once, open a terminal, type its name (`claude`,
+  `codex` or `gemini`) and sign in. Then pick it in Artha. Questions count toward your plan's
+  limits; no extra bill.
 
-Either way, AI never changes your books by itself. It suggests; you tick what you agree with and
-tap Apply, and each change can be undone. If one choice stops working, switch to the other.
+With anything other than the local model, Artha first shows you exactly what will be sent, and
+nothing leaves until you tap **Send**.
+
+AI never changes your books by itself. It suggests; you tick what you agree with and tap Apply,
+and each change can be undone. If one choice stops working, pick another.
+</details>
+
+<details>
+<summary><b>Is it safe to let Artha use Claude Code, Codex or Gemini CLI?</b></summary>
+
+These tools can normally read files and run commands. Artha starts them in an empty folder, with
+your own settings ignored, and sends your text as data, never as instructions.
+
+- **Claude Code** runs with all its tools switched off, so it can only answer.
+- **Codex** runs in its read-only sandbox with its browser and apps turned off. It can still look
+  around in read-only mode, so it is a little less locked down than Claude Code.
+- **Gemini CLI** runs in an empty folder in its default mode, where it asks before running commands
+  or changing files, and nobody is there to say yes. Its read-only tools see only that empty folder.
+
+If you would rather nothing runs on your computer, use an API key or the local model instead.
 </details>
 
 <details>
@@ -268,8 +294,9 @@ scripts/make-icons.sh                                                 # app icon
   For development, run `scripts/run-local-server.sh`.
 - CI runs everything on each push. A `v*` tag builds, smoke-tests and publishes the Android,
   Windows and Linux builds (`.github/workflows/release.yml`).
-- Optional AI help lives in `lib/modules/finance/ai/`: one `AiProvider` interface with Ollama and
-  Claude behind it, exact checks first, and every AI answer validated against the ledger before
+- Optional AI help lives in `lib/modules/finance/ai/`: one `AiProvider` interface with Ollama,
+  Claude, any OpenAI-format API (`OpenAiCompatibleProvider`) and the subscription CLIs
+  (`cli_provider.dart`) behind it, exact checks first, and every AI answer validated against the ledger before
   the user sees it. Tests: `test/ai_test.dart`, `test/ai_ui_test.dart`.
 - Changes per version: [CHANGELOG.md](CHANGELOG.md). Design notes: [docs/](docs/).
 

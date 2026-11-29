@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:artha/db/database.dart';
 import 'package:artha/modules/finance/ai/ai_provider.dart';
 import 'package:artha/modules/finance/ai/books_check.dart';
 import 'package:artha/modules/finance/ai/categorise.dart';
+import 'package:artha/modules/finance/ai/cli_provider.dart';
 import 'package:artha/modules/finance/ai/csv_map.dart';
 import 'package:artha/modules/finance/ai/draft_entry.dart';
 import 'package:artha/modules/finance/ai/rule_suggest.dart';
@@ -87,8 +89,217 @@ void main() {
       reply = {'stop_reason': 'refusal', 'content': []};
       expect(
         () => ai.json(system: 's', user: 'u', schema: booksSchema),
-        throwsA(predicate((e) => '$e'.contains('local model'))),
+        throwsA(predicate((e) => '$e'.contains('another provider'))),
       );
+    });
+  });
+
+  group('OpenAI-format services', () {
+    http.Response chat(String content, {String finish = 'stop'}) => http.Response(
+      jsonEncode({
+        'choices': [
+          {
+            'finish_reason': finish,
+            'message': {'role': 'assistant', 'content': content},
+          },
+        ],
+      }),
+      200,
+    );
+
+    test('strict schema first, key as a bearer token, fenced JSON accepted', () async {
+      late http.Request seen;
+      final ai = OpenAiCompatibleProvider(
+        title: 'OpenAI',
+        baseUrl: 'https://api.openai.com/v1/',
+        model: 'some-model',
+        apiKey: 'sk-test',
+        client: MockClient((req) async {
+          seen = req;
+          return chat('```json\n{"ok":true}\n```');
+        }),
+      );
+      expect(await ai.json(system: 's', user: 'u', schema: categoriseSchema), {'ok': true});
+      expect(seen.url.toString(), 'https://api.openai.com/v1/chat/completions');
+      expect(seen.headers['authorization'], 'Bearer sk-test');
+      final body = jsonDecode(seen.body) as Map<String, Object?>;
+      expect(body['model'], 'some-model');
+      expect(body['response_format'], {
+        'type': 'json_schema',
+        'json_schema': {'name': 'answer', 'strict': true, 'schema': categoriseSchema},
+      });
+      expect((ai.needsApproval, ai.label), (true, 'OpenAI (some-model)'));
+      expect(ai.sendNote, contains('billed to your OpenAI account'));
+    });
+
+    test('a service without schema support gets JSON mode, then plain text', () async {
+      final formats = <Object?>[];
+      final systems = <String>[];
+      final ai = OpenAiCompatibleProvider(
+        title: 'Custom service',
+        baseUrl: 'http://localhost:1234/v1',
+        model: 'local-model',
+        client: MockClient((req) async {
+          final body = jsonDecode(req.body) as Map<String, Object?>;
+          formats.add((body['response_format'] as Map?)?['type']);
+          systems.add(((body['messages'] as List).first as Map)['content'] as String);
+          expect(req.headers.containsKey('authorization'), isFalse);
+          return formats.length < 3
+              ? http.Response('{"error":{"message":"bad format"}}', 400)
+              : chat('{"ok":1}');
+        }),
+      );
+      expect(await ai.json(system: 'sys', user: 'u', schema: {'type': 'object'}), {'ok': 1});
+      expect(formats, ['json_schema', 'json_object', null]);
+      expect(systems.first, 'sys');
+      expect(systems.last, contains(schemaInstruction));
+      // On the user's own network nothing needs approving.
+      expect(ai.needsApproval, isFalse);
+    });
+
+    test('plain errors for a wrong model, refusals and cut-off answers', () async {
+      var reply = http.Response('{"error":{"message":"no such model"}}', 404);
+      final ai = OpenAiCompatibleProvider(
+        title: 'OpenRouter',
+        baseUrl: OpenAiService.openrouter.baseUrl,
+        model: 'x/y',
+        apiKey: 'k',
+        client: MockClient((_) async => reply),
+      );
+      Future<Object?> err() =>
+          ai.json(system: 's', user: 'u', schema: {}).then<Object?>((_) => null, onError: (Object e) => e);
+      expect('${await err()}', contains('OpenRouter has no model "x/y"'));
+      reply = http.Response(
+        jsonEncode({
+          'choices': [
+            {
+              'message': {'refusal': 'no', 'content': null},
+            },
+          ],
+        }),
+        200,
+      );
+      expect('${await err()}', contains('declined'));
+      reply = chat('{"a":', finish: 'length');
+      expect('${await err()}', contains('too long'));
+    });
+
+    test('model lists and address rules', () async {
+      final ai = OpenAiCompatibleProvider(
+        title: 'Google Gemini',
+        baseUrl: OpenAiService.gemini.baseUrl,
+        model: '',
+        apiKey: 'k',
+        client: MockClient((req) async {
+          expect(req.url.path, '/v1beta/openai/models');
+          return http.Response('{"data":[{"id":"b"},{"id":"a"}]}', 200);
+        }),
+      );
+      expect(await ai.models(), ['a', 'b']);
+      expect(
+        () => OpenAiCompatibleProvider(title: 'C', baseUrl: 'http://api.example.com/v1', model: 'm'),
+        throwsA(isA<AssistantException>()),
+      );
+    });
+  });
+
+  group('subscription tools', () {
+    late List<String> args;
+    late String input;
+    late String dir;
+    CliRunner runner(CliResult Function(List<String> args) reply) => (exe, a, i, d, _) async {
+      args = a;
+      input = i;
+      dir = d;
+      return reply(a);
+    };
+
+    test('Claude Code runs with no tools and returns the checked answer', () async {
+      final ai = CliProvider(
+        CliTool.claudeCode,
+        locate: (_) => 'claude-bin',
+        runner: runner(
+          (_) => (
+            exitCode: 0,
+            stdout: jsonEncode({
+              'type': 'result',
+              'is_error': false,
+              'result': '{"ok":true}',
+              'structured_output': {'ok': true},
+            }),
+            stderr: '',
+          ),
+        ),
+      );
+      expect(await ai.json(system: 'sys', user: 'data', schema: {'type': 'object'}), {'ok': true});
+      expect(args.sublist(0, 3), ['-p', '--output-format', 'json']);
+      expect(args[args.indexOf('--tools') + 1], '');
+      expect(args, containsAll(['--restricted', '--strict-mcp-config', '--no-session-persistence']));
+      expect(args[args.indexOf('--json-schema') + 1], '{"type":"object"}');
+      expect(input, 'data');
+      // An empty working folder, removed afterwards.
+      expect(Directory(dir).existsSync(), isFalse);
+      expect(ai.needsApproval, isTrue);
+      expect(ai.sendNote, contains('your Claude plan'));
+    });
+
+    test('not signed in, not installed', () async {
+      final ai = CliProvider(
+        CliTool.claudeCode,
+        locate: (_) => 'claude-bin',
+        runner: runner(
+          (_) => (
+            exitCode: 1,
+            stdout: jsonEncode({
+              'type': 'result',
+              'is_error': true,
+              'result': 'Not logged in · Please run /login',
+            }),
+            stderr: '',
+          ),
+        ),
+      );
+      expect(
+        () => ai.json(system: 's', user: 'u', schema: {}),
+        throwsA(predicate((e) => '$e'.contains('not signed in'))),
+      );
+      final missing = CliProvider(CliTool.geminiCli, locate: (_) => null);
+      expect(
+        () => missing.json(system: 's', user: 'u', schema: {}),
+        throwsA(predicate((e) => '$e'.contains('Gemini CLI is not installed'))),
+      );
+    });
+
+    test('Codex runs read-only in an empty folder and writes its answer to a file', () async {
+      final ai = CliProvider(
+        CliTool.codex,
+        model: 'm1',
+        locate: (_) => 'codex-bin',
+        runner: runner((a) {
+          expect(Directory(a[a.indexOf('-C') + 1]).listSync(), isEmpty);
+          expect(File(a[a.indexOf('--output-schema') + 1]).readAsStringSync(), '{"type":"object"}');
+          File(a[a.indexOf('-o') + 1]).writeAsStringSync('{"ok":2}');
+          return (exitCode: 0, stdout: '', stderr: '');
+        }),
+      );
+      expect(await ai.json(system: 'sys', user: 'data', schema: {'type': 'object'}), {'ok': 2});
+      expect(args.first, 'exec');
+      expect(args[args.indexOf('--sandbox') + 1], 'read-only');
+      expect(args, containsAll(['--ephemeral', '--ignore-user-config', 'browser_use', '-m', 'm1']));
+      expect(args.last, '-');
+      expect(input, startsWith('sys'));
+      expect(input, endsWith('data'));
+    });
+
+    test('Gemini CLI gets the schema in its instructions', () async {
+      final ai = CliProvider(
+        CliTool.geminiCli,
+        locate: (_) => 'gemini-bin',
+        runner: runner((_) => (exitCode: 0, stdout: '{"response":"Here:\\n{\\"ok\\":3}"}', stderr: '')),
+      );
+      expect(await ai.json(system: 'sys', user: 'data', schema: {'type': 'object'}), {'ok': 3});
+      expect(input, contains(schemaInstruction));
+      expect(args, containsAll(['--output-format', 'json', '-p']));
     });
   });
 

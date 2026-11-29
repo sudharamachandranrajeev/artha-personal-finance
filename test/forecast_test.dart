@@ -72,4 +72,29 @@ void main() {
     expect(f.balances.toSet(), {10000});
     expect(f.lowest, (date: '2026-10-24', balance: 10000));
   });
+
+  test('irregular income comes from the lowest recent month, less recurring income', () {
+    final salary = r('SALARY', Cadence.monthly, 300000, '2026-10-28');
+    // Lowest month brought in 3,450: salary 3,000 plus 450 of freelance work.
+    final f = forecastCash(
+      liquid: 0,
+      recurring: [salary],
+      monthlySpend: 0,
+      lowestMonthIncome: 345000,
+      today: '2026-11-01',
+      days: 30,
+    );
+    expect(f.irregularPerMonth, 45000);
+    expect(f.balances[9], (45000 * 12 * 10 / 365).round());
+    // A month that brought in less than the salary adds nothing irregular.
+    final low = forecastCash(
+      liquid: 0,
+      recurring: [salary],
+      monthlySpend: 0,
+      lowestMonthIncome: 250000,
+      today: '2026-11-01',
+    );
+    expect(low.irregularPerMonth, 0);
+    expect(low.balances.first, 0);
+  });
 }

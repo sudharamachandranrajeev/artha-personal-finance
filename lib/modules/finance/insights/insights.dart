@@ -243,6 +243,9 @@ class Metrics {
   /// Averages over recent complete months.
   int monthlyIncome = 0;
   int monthlySpend = 0;
+
+  /// The lowest total income of the recent complete months with activity.
+  int lowestMonthIncome = 0;
   int monthlyEssential = 0;
   double? savingsRate;
 
@@ -424,6 +427,7 @@ class InsightEngine {
       final recent = active.length > 3 ? active.sublist(active.length - 3) : active;
       m.monthlyIncome = recent.fold(0, (s, f) => s + f.income) ~/ recent.length;
       m.monthlySpend = recent.fold(0, (s, f) => s + f.expenses) ~/ recent.length;
+      m.lowestMonthIncome = active.map((f) => f.income).reduce((a, b) => a < b ? a : b);
       m.monthlyEssential = active.fold(0, (s, f) => s + f.essential) ~/ active.length;
       if (m.monthlyIncome > 0) m.savingsRate = (m.monthlyIncome - m.monthlySpend) / m.monthlyIncome;
       final need = m.monthlyEssential > 0 ? m.monthlyEssential : m.monthlySpend;

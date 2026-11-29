@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The 90-day forecast now counts irregular income (freelance work, tips, refunds). It uses your
+  lowest recent month, less what your regular income explains, so it never counts on more than
+  your worst month brought in.
 - PDF statements from Indian banks and card issuers are now read: Narration, Withdrawal Amt.,
   Deposit Amt., Closing Balance and Value Dt columns, lakh amounts (1,25,000.00), and card
   statements that say "Credit Card No." or "Minimum Amount Due".

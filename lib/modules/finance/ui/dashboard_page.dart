@@ -333,6 +333,7 @@ class DashboardPage extends ConsumerWidget {
                         liquid: m.liquid,
                         recurring: recurring,
                         monthlySpend: m.monthlySpend,
+                        lowestMonthIncome: m.lowestMonthIncome,
                         today: ref.watch(todayProvider),
                         oneOffs: [
                           for (final p in planned) ForecastEvent(p.date, p.label, p.amount, id: p.id),
@@ -505,8 +506,9 @@ class DashboardPage extends ConsumerWidget {
               'From your current, savings and cash balances: $scheduled recurring '
               '${scheduled == 1 ? 'item' : 'items'} on schedule'
               '${oneOffs.isEmpty ? '' : ', ${oneOffs.length} planned one-off${oneOffs.length == 1 ? '' : 's'}'} '
-              'and ${money(f.everydayPerMonth, cur)} a month of everyday spending. Other irregular income '
-              'is left out.',
+              'and ${money(f.everydayPerMonth, cur)} a month of everyday spending'
+              '${f.irregularPerMonth > 0 ? ', plus ${money(f.irregularPerMonth, cur)} a month of irregular income '
+                        '(your lowest recent month)' : ''}.',
               style: caption,
             ),
           ],

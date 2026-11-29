@@ -33,6 +33,7 @@ void main() {
     await app.tapText('Check my books');
     expect(find.text('Monzo is £120.00 below its statement of ${addDays(today(), -1)}'), findsOneWidget);
     expect(find.text('AI help is off'), findsOneWidget);
+    expect(find.text('Month end'), findsOneWidget);
     await app.tap(find.byTooltip('Back'));
 
     // Choosing the local model stores it for this device only.

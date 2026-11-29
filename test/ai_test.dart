@@ -167,6 +167,24 @@ void main() {
       expect(tallySeverity(row, '2027-06-01'), Severity.warning);
     });
 
+    test('month end lists what is left', () async {
+      final card = await ledger.saveAccount(name: 'Amex', subtype: 'credit_card', commodityId: 'GBP');
+      await ledger.saveBalanceCheck(bank, '2026-11-25', 233500);
+      final r = await Reports.load(db, 'GBP');
+      final ids = (await r.accountLedger(bank)).map((l) => l.entryId).toList();
+      await ledger.setReviewed(ids, reviewed: false);
+      final items = await monthEndChecklist(r, await booksFindings(r, '2026-11-29'), '2026-11-29');
+      expect([for (final i in items) i.done], [false, false, true]);
+      expect(items[0].detail, '3 waiting in Transactions > To review');
+      expect(items[1].detail, 'None in the last 35 days for Amex');
+
+      await ledger.setReviewed(ids);
+      await ledger.saveBalanceCheck(card, '2026-11-20', 0);
+      final again = await Reports.load(db, 'GBP');
+      final done = await monthEndChecklist(again, await booksFindings(again, '2026-11-29'), '2026-11-29');
+      expect([for (final i in done) i.done], [true, true, true]);
+    });
+
     test('clean books have no findings', () async {
       await ledger.saveBalanceCheck(bank, '2026-11-25', 233500);
       expect(await booksFindings(await Reports.load(db, 'GBP'), '2026-11-29'), isEmpty);

@@ -325,3 +325,65 @@ Future<BooksReview> reviewBooks(
   final json = await ai.json(system: booksSystem, user: brief.text, schema: booksSchema);
   return parseBooksReview(json, findings.length, brief.entryIds, ai.label);
 }
+
+/// Accounts that send statements: these should get a statement balance
+/// every month (cash in hand and investments do not).
+const statementSubtypes = {'current', 'savings', 'isa_cash', 'forex', 'credit_card', 'overdraft'};
+
+class MonthEndItem {
+  const MonthEndItem(this.done, this.title, {this.detail = ''});
+  final bool done;
+  final String title;
+  final String detail;
+}
+
+/// The month-end list on [asOf]: review queue empty, a recent statement
+/// balance for each account that sends statements, and clean books
+/// ([findings] from [booksFindings], info-level ones aside).
+Future<List<MonthEndItem>> monthEndChecklist(Reports r, List<BooksFinding> findings, String asOf) async {
+  final waiting =
+      (await r.db
+              .customSelect(
+                'SELECT COUNT(*) AS n FROM entries WHERE deleted = 0 AND reviewed = 0',
+                readsFrom: {r.db.entries},
+              )
+              .getSingle())
+          .read<int>('n');
+  final latest = <String, String>{
+    for (final c
+        in await r.db
+            .customSelect(
+              'SELECT account_id, MAX(date) AS d FROM balance_checks WHERE deleted = 0 GROUP BY account_id',
+              readsFrom: {r.db.balanceChecks},
+            )
+            .get())
+      c.read<String>('account_id'): c.read<String>('d'),
+  };
+  bool recent(String id) {
+    final d = latest[id];
+    return d != null && daysBetween(asOf, d) <= 35;
+  }
+
+  final stale = [
+    for (final a in r.accounts.values)
+      if (statementSubtypes.contains(a.subtype) && !a.closed && !recent(a.id)) a.name,
+  ]..sort();
+  final open = findings.where((f) => f.severity != Severity.info).length;
+  return [
+    MonthEndItem(
+      waiting == 0,
+      'Review every new transaction',
+      detail: waiting == 0 ? '' : '$waiting waiting in Transactions > To review',
+    ),
+    MonthEndItem(
+      stale.isEmpty,
+      'Record this month\'s statement balances',
+      detail: stale.isEmpty ? '' : 'None in the last 35 days for ${stale.join(', ')}',
+    ),
+    MonthEndItem(
+      open == 0,
+      'Books add up',
+      detail: open == 0 ? '' : '$open ${open == 1 ? 'problem' : 'problems'} above',
+    ),
+  ];
+}

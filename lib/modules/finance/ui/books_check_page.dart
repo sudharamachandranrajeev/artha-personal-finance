@@ -44,6 +44,11 @@ final booksFindingsProvider = FutureProvider<List<BooksFinding>>((ref) async {
   return booksFindings(r, ref.watch(todayProvider));
 });
 
+final monthEndProvider = FutureProvider<List<MonthEndItem>>((ref) async {
+  final r = await ref.watch(reportsProvider.future);
+  return monthEndChecklist(r, await ref.watch(booksFindingsProvider.future), ref.watch(todayProvider));
+});
+
 Future<void> openBooksCheck(BuildContext context) =>
     Navigator.push(context, MaterialPageRoute(builder: (_) => const BooksCheckPage()));
 
@@ -136,37 +141,64 @@ class _BooksCheckPageState extends ConsumerState<BooksCheckPage> {
           icon: const Icon(Icons.refresh),
           onPressed: () {
             setState(() => _review = null);
-            ref.invalidate(booksFindingsProvider);
+            ref
+              ..invalidate(booksFindingsProvider)
+              ..invalidate(monthEndProvider);
           },
         ),
       ],
       body: AsyncView(
         findings,
         onRetry: () => ref.invalidate(booksFindingsProvider),
-        builder: (list) => list.isEmpty
-            ? const EmptyState(
+        builder: (list) => ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (list.isEmpty)
+              const EmptyState(
                 icon: Icons.verified_outlined,
                 title: 'Your books add up',
                 message:
                     'Every entry balances, the trial balance agrees and each account matches its latest '
                     'statement balance.',
               )
-            : ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  for (var i = 0; i < list.length; i++) _finding(i, list[i]),
-                  const SizedBox(height: 16),
-                  _aiBar(ai, list),
-                  if (_review case final review?) ...[
-                    const SizedBox(height: 16),
-                    if (review.summary.isNotEmpty) Text(review.summary),
-                    Text(
-                      'Advice from ${review.by}. Check it before changing anything.',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
+            else ...[
+              for (var i = 0; i < list.length; i++) _finding(i, list[i]),
+              const SizedBox(height: 16),
+              _aiBar(ai, list),
+              if (_review case final review?) ...[
+                const SizedBox(height: 16),
+                if (review.summary.isNotEmpty) Text(review.summary),
+                Text(
+                  'Advice from ${review.by}. Check it before changing anything.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ],
+            const SizedBox(height: 16),
+            AsyncView(
+              ref.watch(monthEndProvider),
+              builder: (items) => SectionCard(
+                title: 'Month end',
+                hint: 'books.monthEnd',
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Column(
+                  children: [
+                    for (final m in items)
+                      ListTile(
+                        dense: true,
+                        leading: Icon(
+                          m.done ? Status.good.icon : Icons.radio_button_unchecked,
+                          color: m.done ? Status.good.color : null,
+                        ),
+                        title: Text(m.title),
+                        subtitle: m.detail.isEmpty ? null : Text(m.detail),
+                      ),
                   ],
-                ],
+                ),
               ),
+            ),
+          ],
+        ),
       ),
     );
   }

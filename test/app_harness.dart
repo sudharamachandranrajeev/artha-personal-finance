@@ -36,7 +36,15 @@ class AppHarness {
 
   Future<void> run() async {
     await tester.pumpWidget(
-      ProviderScope(overrides: arthaOverrides(session), retry: (_, _) => null, child: const ArthaApp()),
+      ProviderScope(
+        overrides: [
+          ...arthaOverrides(session),
+          // No real device checks: on Windows they start PowerShell with a timeout timer.
+          deviceFactsProvider.overrideWith((_) async => const DeviceFacts()),
+        ],
+        retry: (_, _) => null,
+        child: const ArthaApp(),
+      ),
     );
     await settle();
   }

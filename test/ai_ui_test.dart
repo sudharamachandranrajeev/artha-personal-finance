@@ -1,5 +1,5 @@
 import 'package:artha/modules/finance/ai/ai_provider.dart';
-import 'package:artha/modules/finance/ui/books_check_page.dart' show aiProviderProvider;
+import 'package:artha/modules/finance/ui/ai_settings.dart' show aiProviderProvider;
 import 'package:artha/modules/finance/domain/accounting.dart';
 import 'package:artha/modules/finance/domain/ledger.dart';
 import 'package:brahma_core/brahma_core.dart';
@@ -42,11 +42,38 @@ void main() {
     expect(await app.session.db.localSetting(aiModeSetting), 'local');
 
     // An address outside the user's network over plain http is refused.
-    await app.tap(find.byTooltip('Change model'));
+    await app.tap(find.byTooltip('Set up Local model (Ollama)'));
     await tester.enterText(find.widgetWithText(TextField, 'Address'), 'http://models.example.com');
     await app.tapText('Save');
     expect(find.text('Use https:// for a model outside your own network'), findsOneWidget);
     expect(await app.session.db.localSetting(aiOllamaUrlSetting), isNull);
+
+    await app.close();
+  });
+
+  testWidgets('an API-key provider is set up before it can be chosen; the key stays in the keychain', (
+    tester,
+  ) async {
+    final app = AppHarness(tester)..desktop();
+    await app.open(seed: seed);
+    await app.run();
+    await app.go('Settings');
+
+    // Choosing OpenAI with nothing set up opens its dialog first.
+    await app.tap(find.text('OpenAI'));
+    expect(find.widgetWithText(AlertDialog, 'OpenAI'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'API key'), 'sk-test-0123456789');
+    await tester.enterText(find.widgetWithText(TextField, 'Model'), 'gpt-test');
+    await app.tapText('Save');
+    expect(await app.session.db.localSetting(aiModeSetting), 'openai');
+    expect(await app.session.db.localSetting(aiModelSetting(AiMode.openai)), 'gpt-test');
+    expect(await app.session.keys.store.read(aiKeyName(AiMode.openai)), 'sk-test-0123456789');
+    expect(find.text('gpt-test'), findsOneWidget);
+
+    // Cancelling another provider's dialog keeps the current choice.
+    await app.tap(find.text('Google Gemini'));
+    await app.tapText('Cancel');
+    expect(await app.session.db.localSetting(aiModeSetting), 'openai');
 
     await app.close();
   });
@@ -192,6 +219,8 @@ class _FakeAi implements AiProvider {
   String get label => 'Test model';
   @override
   bool get needsApproval => false;
+  @override
+  String get sendNote => 'It stays here.';
   @override
   Future<Map<String, Object?>> json({
     required String system,

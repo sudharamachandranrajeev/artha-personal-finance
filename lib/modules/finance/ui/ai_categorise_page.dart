@@ -6,7 +6,7 @@ import '../../../app/providers.dart';
 import '../ai/ai_provider.dart';
 import '../ai/categorise.dart';
 import '../domain/ledger.dart' show uncategorizedId;
-import 'books_check_page.dart' show aiProviderProvider, approveSend;
+import 'ai_settings.dart' show aiProviderProvider, approveSend;
 import 'common.dart';
 
 /// Opens the AI category suggestions for the review queue, or says why not.

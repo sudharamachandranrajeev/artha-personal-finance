@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../modules/finance/domain/ledger.dart' show basePrefKey;
 import '../modules/finance/insights/assistant.dart' show assistantKeyName;
 import '../modules/finance/ui/assistant_page.dart' show askForKey, assistantKeyProvider;
-import '../modules/finance/ui/books_check_page.dart' show AiSettingsCard;
+import '../modules/finance/ui/ai_settings.dart' show AiSettingsCard;
 import '../modules/finance/ui/common.dart';
 import '../ui/theme.dart';
 import 'appearance.dart';

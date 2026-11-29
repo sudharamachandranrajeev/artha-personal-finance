@@ -7,7 +7,7 @@ import '../ai/ai_provider.dart';
 import '../ai/categorise.dart' show CategoryOption;
 import '../ai/rule_suggest.dart';
 import '../domain/ledger.dart' show uncategorizedId;
-import 'books_check_page.dart' show aiProviderProvider, approveSend;
+import 'ai_settings.dart' show aiProviderProvider, approveSend;
 import 'common.dart';
 
 /// Opens AI rule suggestions, or says why not.

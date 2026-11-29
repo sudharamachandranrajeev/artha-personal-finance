@@ -282,6 +282,9 @@ stays in your system keychain, never in the database or in sync. It is off until
 
 ## 🛠️ For developers
 
+How it is built: [docs/architecture.md](docs/architecture.md). How your data is protected:
+[docs/security.md](docs/security.md).
+
 <details>
 <summary>Build from source, test and release</summary>
 
@@ -289,7 +292,7 @@ You need [Git](https://git-scm.com) and [Flutter](https://flutter.dev) 3.47.
 
 ```bash
 git clone https://github.com/sudharamachandranrajeev/artha-personal-finance
-cd artha
+cd artha-personal-finance
 flutter pub get
 flutter run -d linux        # or windows, or an Android device
 

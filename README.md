@@ -36,8 +36,9 @@ bank's own records too.
 
 - 🏦 **Every account in one view** – current accounts, savings, ISAs, cards, loans, pensions and
   crypto, each in its own currency.
-- 🧾 **Bank statements in, not typed in** – import CSV, OFX, QFX, QIF or PDF files. Artha spots
-  duplicates and transfers, and asks you to check anything unsure.
+- 🧾 **Bank statements in, not typed in** – import PDF, CSV, Excel (.xlsx), LibreOffice (.ods),
+  OFX/QFX, QIF, ISO 20022 XML (camt.053) or MT940 files. Artha checks the rows against the
+  statement's own balances, spots duplicates and transfers, and stops to ask when anything is unclear.
 - 📈 **Investments made clear** – see what you own, what it cost, how far you are from your target
   mix, and where new money should go.
 - 📅 **Bills and the next 90 days** – budgets, subscriptions and upcoming bills, with a forecast of
@@ -213,8 +214,12 @@ so your existing data stays recoverable.
 <details>
 <summary><b>Which banks' statements work?</b></summary>
 
-Any bank that exports CSV, OFX, QFX or QIF, and most PDF statements. For CSV files, check that the
-date and amount columns are read correctly in the preview before importing.
+Any bank that lets you download a statement as PDF, CSV, Excel (.xlsx), OFX, QFX, QIF, ISO 20022
+XML (camt.053) or MT940. UK, Indian and European number styles are understood. For CSV and Excel
+files, check that the date and amount columns are read correctly in the preview before importing.
+
+Old-style Excel files (.xls) cannot be read directly: open them in Excel or LibreOffice and save as
+.xlsx first. Many banks' ".xls" downloads are really web pages, and those import directly.
 </details>
 
 <details>

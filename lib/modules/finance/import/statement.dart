@@ -220,7 +220,7 @@ String? parseDate(String input, DateOrder order) {
 /// Picks the order that parses every sample. Day-first wins ties (UK banks),
 /// unless [preferMonthFirst].
 DateOrder? detectDateOrder(Iterable<String> samples, {bool preferMonthFirst = false}) {
-  final list = samples.where((s) => s.trim().isNotEmpty).take(200).toList();
+  final list = samples.where((s) => s.trim().isNotEmpty).toList();
   if (list.isEmpty) return null;
   final orders = preferMonthFirst
       ? [DateOrder.ymd, DateOrder.mdy, DateOrder.dmy]
@@ -234,7 +234,7 @@ DateOrder? detectDateOrder(Iterable<String> samples, {bool preferMonthFirst = fa
 /// True when the samples read as both day-first and month-first and the two
 /// readings disagree (every day is 12 or less): the user must choose.
 bool ambiguousDates(Iterable<String> samples) {
-  final list = samples.where((s) => s.trim().isNotEmpty).take(500).toList();
+  final list = samples.where((s) => s.trim().isNotEmpty).toList();
   if (list.isEmpty) return false;
   final dmy = list.map((s) => parseDate(s, DateOrder.dmy)).toList();
   final mdy = list.map((s) => parseDate(s, DateOrder.mdy)).toList();

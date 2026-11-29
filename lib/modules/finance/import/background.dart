@@ -5,10 +5,13 @@ library;
 
 import 'dart:isolate';
 
+import 'camt.dart';
 import 'csv_statement.dart';
+import 'mt940.dart';
 import 'ofx_qif.dart';
 import 'pdf_statement.dart';
 import 'pdf_text.dart';
+import 'spreadsheet.dart';
 import 'statement.dart';
 
 Future<String> decodeInBackground(List<int> bytes) => Isolate.run(() => decodeStatement(bytes));
@@ -25,3 +28,13 @@ Future<List<ParsedStatement>> qifInBackground(String text, int scale, {DateOrder
     Isolate.run(() => parseQifStatements(text, scale, order: order));
 
 Future<ParsedStatement> pdfInBackground(List<PdfLine> lines) => Isolate.run(() => parsePdfStatement(lines));
+
+Future<ZipContent> zipInBackground(List<int> bytes) => Isolate.run(() => readZip(bytes));
+
+Future<List<ParsedStatement>> camtInBackground(String text, int scale) =>
+    Isolate.run(() => parseCamt(text, scale));
+
+Future<List<ParsedStatement>> mt940InBackground(String text, int scale) =>
+    Isolate.run(() => parseMt940(text, scale));
+
+Future<List<List<String>>> htmlRowsInBackground(String text) => Isolate.run(() => htmlTableRows(text));

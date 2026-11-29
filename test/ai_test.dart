@@ -21,7 +21,7 @@ void main() {
   group('providers', () {
     test('Ollama only over plain http on the user\'s own network', () {
       expect(checkOllamaUrl('http://localhost:11434').port, 11434);
-      expect(checkOllamaUrl('http://100.101.1.2:11434').host, '100.101.1.2');
+      expect(checkOllamaUrl('http://100.64.0.1:11434').host, '100.64.0.1');
       expect(checkOllamaUrl('https://models.example.com').scheme, 'https');
       expect(() => checkOllamaUrl('http://models.example.com'), throwsA(isA<AssistantException>()));
       expect(() => checkOllamaUrl('localhost'), throwsA(isA<AssistantException>()));

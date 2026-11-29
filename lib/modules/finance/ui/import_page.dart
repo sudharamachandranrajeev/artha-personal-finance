@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:brahma_core/brahma_core.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
@@ -681,6 +681,12 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         p.statement.problems.isNotEmpty ||
         (isPdf && !p.statement.verified && !_confirmed) ||
         (p.conflicts.isNotEmpty && !_acceptDiff);
+    final canImport = !_busy && !blocked && !(toCreate == 0 && p.openingBalance == null);
+    final importLabel = p.createsAccount ? 'Create account and import $toCreate' : 'Import $toCreate';
+    // Checked against the statement's own figures, with nothing to decide:
+    // the import button sits at the top, so a long statement needs no scroll.
+    final ready =
+        canImport && p.statement.verified && p.conflicts.isEmpty && p.count(RowStatus.duplicate) == 0;
     (Status, String) label(RowStatus s) => switch (s) {
       RowStatus.fresh => (Status.info, 'New'),
       RowStatus.duplicate => (Status.warning, 'Already imported'),
@@ -688,177 +694,218 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       RowStatus.overlap => (Status.good, 'Already imported from another file'),
       RowStatus.transfer => (Status.good, 'Other side of a transfer'),
     };
-    return SectionCard(
-      title: '${_csv == null ? 2 : 3} · Review',
-      hint: 'import.status',
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (p.createsAccount) _newAccountPanel(p),
-          if (isPdf || p.statement.problems.isNotEmpty || p.statement.checks.isNotEmpty)
-            _checksPanel(p.statement, isPdf: isPdf),
-          for (final c in p.conflicts)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: StatusLabel(Status.warning, 'Balances do not agree. $c.'),
-            ),
-          if (p.conflicts.isNotEmpty)
+    return CallbackShortcuts(
+      // Ctrl+Enter (Cmd+Enter on a Mac) imports, as the button would.
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.enter, control: true): () {
+          if (canImport) _commit();
+        },
+        const SingleActivator(LogicalKeyboardKey.enter, meta: true): () {
+          if (canImport) _commit();
+        },
+      },
+      child: SectionCard(
+        title: '${_csv == null ? 2 : 3} · Review',
+        hint: 'import.status',
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (ready)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: StatusLabel(
+                        Status.good,
+                        'Every row checks out against the statement. Ready to import.',
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton.icon(
+                      onPressed: _commit,
+                      icon: const Icon(Icons.done),
+                      label: Text(importLabel),
+                    ),
+                  ],
+                ),
+              ),
+            if (p.createsAccount) _newAccountPanel(p),
+            if (isPdf || p.statement.problems.isNotEmpty || p.statement.checks.isNotEmpty)
+              _checksPanel(p.statement, isPdf: isPdf),
+            for (final c in p.conflicts)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: StatusLabel(Status.warning, 'Balances do not agree. $c.'),
+              ),
+            if (p.conflicts.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _acceptDiff,
+                  onChanged: (v) => setState(() => _acceptDiff = v!),
+                  title: const Text('I have checked this. Import anyway and fix the difference later.'),
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: _acceptDiff,
-                onChanged: (v) => setState(() => _acceptDiff = v!),
-                title: const Text('I have checked this. Import anyway and fix the difference later.'),
-              ),
-            ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                Chip(label: Text('${p.count(RowStatus.fresh)} new')),
-                Chip(label: Text('${p.count(RowStatus.matched)} matched')),
-                if (p.rows.any((r) => r.status == RowStatus.overlap))
-                  Chip(label: Text('${p.count(RowStatus.overlap)} from another file')),
-                Chip(label: Text('${p.count(RowStatus.transfer)} transfers')),
-                Chip(
-                  label: Text('${p.rows.where((r) => r.status == RowStatus.duplicate).length} duplicates'),
-                ),
-                Chip(label: Text('Net ${money(p.statement.total, cur, signed: true)}')),
-              ],
-            ),
-          ),
-          for (final w in p.statement.warnings)
-            Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 0), child: StatusLabel(Status.warning, w)),
-          if (p.openingBalance != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: StatusLabel(
-                Status.info,
-                'Opening balance ${money(p.openingBalance!, cur)} on ${niceDate(p.openingDate!)} will be added.',
-              ),
-            ),
-          if (p.statement.closingBalance != null && p.statement.closingDate != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: StatusLabel(
-                Status.info,
-                'Closing balance ${money(p.statement.closingBalance!, cur)} on '
-                '${niceDate(p.statement.closingDate!)} is recorded to tally against.',
-              ),
-            ),
-          const SizedBox(height: 8),
-          const Divider(height: 1),
-          for (final r in p.rows)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              child: Row(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  Checkbox(
-                    value: r.include && r.status != RowStatus.duplicate,
-                    onChanged: r.status == RowStatus.duplicate ? null : (v) => setState(() => r.include = v!),
+                  Chip(label: Text('${p.count(RowStatus.fresh)} new')),
+                  Chip(label: Text('${p.count(RowStatus.matched)} matched')),
+                  if (p.rows.any((r) => r.status == RowStatus.overlap))
+                    Chip(label: Text('${p.count(RowStatus.overlap)} from another file')),
+                  Chip(label: Text('${p.count(RowStatus.transfer)} transfers')),
+                  Chip(
+                    label: Text('${p.rows.where((r) => r.status == RowStatus.duplicate).length} duplicates'),
                   ),
-                  SizedBox(
-                    width: 92,
-                    child: Text(niceDate(r.line.date), style: tabular.copyWith(fontSize: 13)),
-                  ),
-                  Expanded(
-                    flex: 3,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (r.rename case final name? when r.status == RowStatus.fresh) ...[
-                          Text(name, overflow: TextOverflow.ellipsis),
-                          Text(
-                            r.line.text,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, color: muted),
-                          ),
-                        ] else
-                          Text(r.line.text, overflow: TextOverflow.ellipsis),
-                        StatusLabel(label(r.status).$1, label(r.status).$2),
-                      ],
+                  Chip(label: Text('Net ${money(p.statement.total, cur, signed: true)}')),
+                ],
+              ),
+            ),
+            for (final w in p.statement.warnings)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: StatusLabel(Status.warning, w),
+              ),
+            if (p.openingBalance != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: StatusLabel(
+                  Status.info,
+                  'Opening balance ${money(p.openingBalance!, cur)} on ${niceDate(p.openingDate!)} will be added.',
+                ),
+              ),
+            if (p.statement.closingBalance != null && p.statement.closingDate != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: StatusLabel(
+                  Status.info,
+                  'Closing balance ${money(p.statement.closingBalance!, cur)} on '
+                  '${niceDate(p.statement.closingDate!)} is recorded to tally against.',
+                ),
+              ),
+            const SizedBox(height: 8),
+            const Divider(height: 1),
+            for (final r in p.rows)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                child: Row(
+                  children: [
+                    Checkbox(
+                      value: r.include && r.status != RowStatus.duplicate,
+                      onChanged: r.status == RowStatus.duplicate
+                          ? null
+                          : (v) => setState(() => r.include = v!),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 2,
-                    child: r.status == RowStatus.fresh
-                        ? Row(
-                            children: [
-                              Expanded(
-                                child: Hint(
-                                  'import.category',
-                                  child: DropdownButton<String>(
-                                    value: categories.any((c) => c.id == r.categoryId) ? r.categoryId : null,
-                                    isExpanded: true,
-                                    underline: const SizedBox.shrink(),
-                                    hint: const Text('Category'),
-                                    items: [
-                                      for (final c in categories)
-                                        DropdownMenuItem(
-                                          value: c.id,
-                                          child: Text(
-                                            '${c.name}${r.suggestion?.categoryId == c.id ? ' ✓' : ''}',
-                                            overflow: TextOverflow.ellipsis,
+                    SizedBox(
+                      width: 92,
+                      child: Text(niceDate(r.line.date), style: tabular.copyWith(fontSize: 13)),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (r.rename case final name? when r.status == RowStatus.fresh) ...[
+                            Text(name, overflow: TextOverflow.ellipsis),
+                            Text(
+                              r.line.text,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: muted),
+                            ),
+                          ] else
+                            Text(r.line.text, overflow: TextOverflow.ellipsis),
+                          StatusLabel(label(r.status).$1, label(r.status).$2),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: r.status == RowStatus.fresh
+                          ? Row(
+                              children: [
+                                Expanded(
+                                  child: Hint(
+                                    'import.category',
+                                    child: DropdownButton<String>(
+                                      value: categories.any((c) => c.id == r.categoryId)
+                                          ? r.categoryId
+                                          : null,
+                                      isExpanded: true,
+                                      underline: const SizedBox.shrink(),
+                                      hint: const Text('Category'),
+                                      items: [
+                                        for (final c in categories)
+                                          DropdownMenuItem(
+                                            value: c.id,
+                                            child: Text(
+                                              '${c.name}${r.suggestion?.categoryId == c.id ? ' ✓' : ''}',
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
                                           ),
-                                        ),
-                                    ],
-                                    onChanged: (v) => setState(() => r.categoryId = v!),
+                                      ],
+                                      onChanged: (v) => setState(() => r.categoryId = v!),
+                                    ),
                                   ),
                                 ),
+                                IconButton(
+                                  tooltip: 'Make a rule for rows like this',
+                                  icon: const Icon(Icons.rule_outlined, size: 18),
+                                  onPressed: () => _ruleFrom(r),
+                                ),
+                              ],
+                            )
+                          : r.status == RowStatus.matched || r.status == RowStatus.overlap
+                          ? Align(
+                              alignment: Alignment.centerLeft,
+                              child: Hint(
+                                'import.separate',
+                                child: TextButton(
+                                  onPressed: () => setState(r.keepSeparate),
+                                  child: const Text('Keep separate'),
+                                ),
                               ),
-                              IconButton(
-                                tooltip: 'Make a rule for rows like this',
-                                icon: const Icon(Icons.rule_outlined, size: 18),
-                                onPressed: () => _ruleFrom(r),
-                              ),
-                            ],
-                          )
-                        : r.status == RowStatus.matched || r.status == RowStatus.overlap
-                        ? Align(
-                            alignment: Alignment.centerLeft,
-                            child: Hint(
-                              'import.separate',
-                              child: TextButton(
-                                onPressed: () => setState(r.keepSeparate),
-                                child: const Text('Keep separate'),
-                              ),
-                            ),
-                          )
-                        : Text('—', style: TextStyle(color: muted)),
-                  ),
-                  SizedBox(
-                    width: 110,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: Amount(r.line.amount, cur, signed: true, flow: true),
+                            )
+                          : Text('—', style: TextStyle(color: muted)),
+                    ),
+                    SizedBox(
+                      width: 110,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Amount(r.line.amount, cur, signed: true, flow: true),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(onPressed: () => setState(() => _plan = null), child: const Text('Back')),
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: 'Ctrl+Enter',
+                    child: FilledButton.icon(
+                      onPressed: canImport ? _commit : null,
+                      icon: const Icon(Icons.done),
+                      label: Text(importLabel),
                     ),
                   ),
                 ],
               ),
             ),
-          const Divider(height: 1),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(onPressed: () => setState(() => _plan = null), child: const Text('Back')),
-                const SizedBox(width: 8),
-                FilledButton.icon(
-                  onPressed: _busy || blocked || toCreate == 0 && p.openingBalance == null ? null : _commit,
-                  icon: const Icon(Icons.done),
-                  label: Text(p.createsAccount ? 'Create account and import $toCreate' : 'Import $toCreate'),
-                ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

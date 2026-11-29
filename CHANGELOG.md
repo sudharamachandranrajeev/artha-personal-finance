@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- When a statement checks out against its own balances and needs no decisions, the **Import**
+  button now sits at the top of the review, so long statements need no scrolling. On desktop,
+  **Ctrl+Enter** imports.
 - Faster with big books. With 50,000 entries the home screen's figures load in about 1 second
   instead of 4, and investments, Insights and balances are 3 to 10 times faster. The database
   gains covering indexes when the app updates; no data changes, and sync carries on from where

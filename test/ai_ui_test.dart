@@ -94,6 +94,47 @@ void main() {
     expect(find.text('TESCO STORES'), findsWidgets);
     await app.close();
   });
+
+  testWidgets('add from words fills the form; nothing saves until Save', (tester) async {
+    late String bank;
+    final app = AppHarness(tester)..desktop();
+    await app.open(
+      seed: (ledger) async {
+        await ledger.setUp('GBP');
+        bank = await ledger.saveAccount(name: 'Monzo', subtype: 'current', commodityId: 'GBP');
+      },
+    );
+    await app.run(
+      overrides: [
+        aiProviderProvider.overrideWith(
+          (_) async => _FakeAi({
+            'kind': 'spend',
+            'account_id': bank,
+            'other_id': 'cat.groceries',
+            'date': today(),
+            'amount': '42.50',
+            'payee': 'Tesco',
+            'memo': '',
+          }),
+        ),
+      ],
+    );
+
+    await app.go('Transactions');
+    await app.tap(
+      find.byWidgetPredicate((w) => w is IconButton && (w.tooltip ?? '').startsWith('Add from words')),
+    );
+    await tester.enterText(find.byType(TextField).last, 'paid 42.50 at tesco from monzo');
+    await app.tapText('Fill the form');
+    expect(find.text('New transaction'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'Tesco'), findsOneWidget);
+    expect(await tester.runAsync(() => app.ledger.db.select(app.ledger.db.entries).get()), isEmpty);
+
+    await app.tapText('Save');
+    final entries = await tester.runAsync(() => app.ledger.db.select(app.ledger.db.entries).get());
+    expect(entries!.single.payee, 'Tesco');
+    await app.close();
+  });
 }
 
 class _FakeAi implements AiProvider {

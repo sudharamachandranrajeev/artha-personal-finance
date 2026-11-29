@@ -4,6 +4,7 @@ import 'package:artha/db/database.dart';
 import 'package:artha/modules/finance/ai/ai_provider.dart';
 import 'package:artha/modules/finance/ai/books_check.dart';
 import 'package:artha/modules/finance/ai/categorise.dart';
+import 'package:artha/modules/finance/ai/draft_entry.dart';
 import 'package:artha/modules/finance/domain/accounting.dart';
 import 'package:artha/modules/finance/domain/ledger.dart';
 import 'package:artha/modules/finance/insights/assistant.dart';
@@ -293,6 +294,47 @@ void main() {
       await applied.undo();
       expect(await categoryOf(tesco), uncategorizedId);
       expect((await reviewItems(ledger)).map((i) => i.entryId), [tesco, pay]);
+    });
+  });
+
+  group('draft from words', () {
+    const accounts = [
+      DraftAccount('bank', 'Monzo', 'asset', 'GBP'),
+      DraftAccount('card', 'Amex', 'liability', 'GBP'),
+      DraftAccount('cat.groceries', 'Groceries', 'expense', 'GBP'),
+      DraftAccount(otherIncomeId, 'Other income', 'income', 'GBP'),
+    ];
+
+    test('keeps fields that fit', () {
+      final d = parseDraft({
+        'kind': 'spend',
+        'account_id': 'bank',
+        'other_id': 'cat.groceries',
+        'date': '2026-11-28',
+        'amount': '1,042.50',
+        'payee': 'Tesco',
+        'memo': '',
+      }, accounts);
+      expect(
+        (d.kind, d.accountId, d.otherId, d.date, d.amount, d.payee),
+        (DraftKind.spend, 'bank', 'cat.groceries', '2026-11-28', '1042.50', 'Tesco'),
+      );
+      expect(draftBrief('paid', accounts, '2026-11-29'), contains('Today: 2026-11-29.'));
+    });
+
+    test('drops what does not fit instead of guessing', () {
+      final d = parseDraft({
+        'kind': 'spend',
+        'account_id': 'cat.groceries', // not a money account
+        'other_id': otherIncomeId, // income for a spend
+        'date': '2026-02-31',
+        'amount': '-5',
+        'payee': 'X',
+        'memo': '',
+      }, accounts);
+      expect([d.accountId, d.otherId, d.date, d.amount], [null, null, null, null]);
+      final t = parseDraft({'kind': 'transfer', 'account_id': 'bank', 'other_id': 'bank'}, accounts);
+      expect((t.kind, t.accountId, t.otherId), (DraftKind.transfer, 'bank', null));
     });
   });
 }

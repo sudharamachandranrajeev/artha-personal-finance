@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
 import '../../../db/database.dart';
+import '../ai/draft_entry.dart';
 import '../domain/accounting.dart';
 import '../domain/ledger.dart';
 import 'common.dart';
@@ -23,14 +24,19 @@ enum TxKind {
   final IconData icon;
 }
 
-Future<void> openEntryEditor(BuildContext context, {EntryView? existing, String? accountId, TxKind? kind}) =>
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: (_) => EntryEditorPage(existing: existing, accountId: accountId, kind: kind),
-      ),
-    );
+Future<void> openEntryEditor(
+  BuildContext context, {
+  EntryView? existing,
+  String? accountId,
+  TxKind? kind,
+  EntryDraft? draft,
+}) => Navigator.push(
+  context,
+  MaterialPageRoute(
+    fullscreenDialog: true,
+    builder: (_) => EntryEditorPage(existing: existing, accountId: accountId, kind: kind, draft: draft),
+  ),
+);
 
 Future<void> openEntryById(BuildContext context, WidgetRef ref, String id) async {
   final db = ref.read(sessionProvider).db;
@@ -70,10 +76,13 @@ Future<void> openEntryById(BuildContext context, WidgetRef ref, String id) async
 }
 
 class EntryEditorPage extends ConsumerStatefulWidget {
-  const EntryEditorPage({super.key, this.existing, this.accountId, this.kind});
+  const EntryEditorPage({super.key, this.existing, this.accountId, this.kind, this.draft});
   final EntryView? existing;
   final String? accountId;
   final TxKind? kind;
+
+  /// A new entry pre-filled from plain words; the user checks it and saves.
+  final EntryDraft? draft;
 
   @override
   ConsumerState<EntryEditorPage> createState() => _EntryEditorPageState();
@@ -99,7 +108,22 @@ class _EntryEditorPageState extends ConsumerState<EntryEditorPage> {
     _kind = widget.kind ?? TxKind.spend;
     _account = widget.accountId;
     final v = _existing;
-    if (v == null) return;
+    if (v == null) {
+      if (widget.draft case final d?) {
+        _kind = switch (d.kind) {
+          DraftKind.spend => TxKind.spend,
+          DraftKind.income => TxKind.income,
+          DraftKind.transfer => TxKind.transfer,
+        };
+        _account = d.accountId ?? _account;
+        _other = d.otherId;
+        _date = d.date ?? _date;
+        _amount.text = d.amount ?? '';
+        _payee.text = d.payee;
+        _memo.text = d.memo;
+      }
+      return;
+    }
     _date = v.entry.date;
     _payee.text = v.entry.payee;
     _memo.text = v.entry.memo;

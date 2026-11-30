@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **From Paperless** on the import screen pulls a statement straight from your own Paperless-ngx
+  server. Connect once with the server address and an API token (Paperless → My Profile), pick
+  the tag your statements carry, then choose a statement from the list, newest first. The token
+  stays in the device's keychain, and Artha insists on HTTPS outside your own machine and
+  Tailscale.
 - When a statement checks out against its own balances and needs no decisions, the **Import**
   button now sits at the top of the review, so long statements need no scrolling. On desktop,
   **Ctrl+Enter** imports.

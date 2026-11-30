@@ -64,6 +64,21 @@ or read other files.
 - Parsing runs in a background isolate, so a hostile file can at worst fail its own import.
 - Nothing is imported when a check fails. The user sees why.
 
+### From Paperless-ngx
+
+**What it means for you:** Artha talks only to the Paperless server you enter, and only when you
+press **From Paperless**. Your token stays in this device's keychain.
+
+**Technical detail (`lib/modules/finance/import/paperless.dart`):**
+
+- HTTPS is required. Plain `http://` is allowed only for this machine and Tailscale addresses
+  (100.64.0.0/10, `*.ts.net`), where WireGuard already encrypts the traffic.
+- Addresses with a user name, password, `?` or `#` part are refused.
+- Redirects are not followed, and "next page" links are followed only on the same server, so
+  the token cannot be sent anywhere else.
+- Downloads stop at 20 MB. The file name from the server is used for display only, never as a
+  path. The file then goes through the same readers and checks as a file you pick.
+
 ## AI providers
 
 **What it means for you:** AI is off until you switch it on. With a local model (Ollama) your
@@ -86,6 +101,7 @@ it each time. AI can only suggest; you decide.
 - Exchange rates, and public UK rates and headlines for Insights. These can be switched off in
   **Settings → News and rates**. Nothing about you is sent.
 - Update checks against this repository's GitHub releases.
+- Your own Paperless-ngx server, only when you press **From Paperless** on the import screen.
 
 ## Development practice
 

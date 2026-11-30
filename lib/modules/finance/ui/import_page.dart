@@ -17,6 +17,7 @@ import '../import/camt.dart';
 import '../import/csv_statement.dart';
 import '../import/mt940.dart';
 import '../import/import_service.dart';
+import '../import/paperless.dart';
 import '../import/pdf_statement.dart';
 import '../import/pdf_text.dart';
 import '../import/spreadsheet.dart';
@@ -25,6 +26,7 @@ import '../insights/categorizer.dart';
 import 'accounts_page.dart';
 import 'ai_settings.dart' show aiProviderProvider, approveSend, askWithProgress;
 import 'common.dart';
+import 'paperless_dialogs.dart';
 import 'rules_page.dart';
 
 /// Larger files are almost certainly not a bank statement.
@@ -78,7 +80,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
             ],
     );
     if (picked.isEmpty || !mounted) return;
-    final files = <(PlatformFile, Uint8List)>[];
+    final files = <({String name, Uint8List bytes})>[];
     for (final f in picked) {
       final size = await f.length();
       final bytes = size != null && size > _maxBytes ? null : await f.readAsBytes();
@@ -86,22 +88,52 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       if (bytes == null || bytes.length > _maxBytes) {
         return showError(context, StatementFormatException('${f.name} is over 20 MB; it is not a statement'));
       }
-      files.add((f, bytes));
+      files.add((name: f.name, bytes: bytes));
     }
-    bool isPdf((PlatformFile, Uint8List) x) =>
-        (x.$1.extension ?? '').toLowerCase() == 'pdf' ||
-        (x.$2.length > 4 && latin1.decode(x.$2.sublist(0, 5)) == '%PDF-');
+    await _load(files);
+  }
+
+  /// A statement from Paperless-ngx: connect (once), pick, download, load.
+  Future<void> _fromPaperless({bool setUp = false}) async {
+    final conn = await paperlessConnection(context, ref, setUp: setUp);
+    if (conn == null || !mounted) return;
+    final client = conn.client;
+    try {
+      List<PaperlessDocument>? docs;
+      setState(() => _busy = true);
+      await guarded(context, () async => docs = await client.documents(conn.tag));
+      if (mounted) setState(() => _busy = false);
+      if (docs == null || !mounted) return;
+      final doc = await pickPaperlessDocument(context, docs!, onSettings: () => _fromPaperless(setUp: true));
+      if (doc == null || !mounted) return;
+      Uint8List? bytes;
+      setState(() => _busy = true);
+      await guarded(context, () async => bytes = await client.download(doc.id));
+      if (mounted) setState(() => _busy = false);
+      if (bytes == null || !mounted) return;
+      await _load([(name: doc.fileName, bytes: bytes!)]);
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Reads statement files, whichever way they arrived.
+  Future<void> _load(List<({String name, Uint8List bytes})> files) async {
+    if (files.isEmpty || !mounted) return;
+    String extOf(String name) => name.contains('.') ? name.split('.').last.toLowerCase() : '';
+    bool isPdf(({String name, Uint8List bytes}) x) =>
+        extOf(x.name) == 'pdf' || (x.bytes.length > 4 && latin1.decode(x.bytes.sublist(0, 5)) == '%PDF-');
     if (files.length > 1 && !files.every(isPdf)) {
       return showError(
         context,
         StatementFormatException('Select several PDF statements, or one CSV, OFX or QIF file'),
       );
     }
-    final (f, bytes) = files.first;
-    final ext = (f.extension ?? '').replaceFirst('.', '').toLowerCase();
+    final (:name, :bytes) = files.first;
+    final ext = extOf(name);
     if (isPdf(files.first)) {
       setState(() {
-        _fileName = files.length == 1 ? f.name : '${files.length} PDF statements';
+        _fileName = files.length == 1 ? name : '${files.length} PDF statements';
         _ext = 'pdf';
         _text = null;
         _csv = null;
@@ -116,7 +148,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       });
       await guarded(context, () async {
         final parsed = <ParsedStatement>[];
-        for (final (file, data) in files) {
+        for (final (name: fileName, bytes: data) in files) {
           try {
             final pdfLines = await readPdfLines(data);
             ParsedStatement st;
@@ -130,7 +162,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
             if (st.lines.isEmpty) throw StatementFormatException('No transactions found');
             parsed.add(st);
           } on StatementFormatException catch (e) {
-            throw StatementFormatException(files.length == 1 ? e.message : '${file.name}: ${e.message}');
+            throw StatementFormatException(files.length == 1 ? e.message : '$fileName: ${e.message}');
           }
         }
         final st = mergeStatements(parsed);
@@ -144,13 +176,13 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       return showError(
         context,
         StatementFormatException(
-          '${f.name} is an old-style Excel file (.xls). Open it in Excel or LibreOffice and save it '
+          '$name is an old-style Excel file (.xls). Open it in Excel or LibreOffice and save it '
           'as .xlsx or CSV, then import that.',
         ),
       );
     }
     var text = '';
-    var name = f.name;
+    var inner = name;
     List<List<String>>? sheet;
     if (isZip(bytes)) {
       ZipContent? content;
@@ -158,9 +190,9 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       switch (content) {
         case SheetRows(:final rows):
           sheet = rows;
-        case ZippedText(name: final inner, text: final t):
+        case ZippedText(name: final n, text: final t):
           text = t;
-          name = inner;
+          inner = n;
         case null:
           return;
       }
@@ -169,8 +201,8 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     }
     if (!mounted) return;
     setState(() {
-      _fileName = f.name;
-      _ext = name.contains('.') ? name.split('.').last.toLowerCase() : ext;
+      _fileName = name;
+      _ext = inner.contains('.') ? extOf(inner) : ext;
       _sheet = sheet;
       _pdf = null;
       _recognised = null;
@@ -482,22 +514,27 @@ class _ImportPageState extends ConsumerState<ImportPage> {
                   }),
                 ),
               const SizedBox(height: 12),
-              Row(
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
                 children: [
                   FilledButton.icon(
                     onPressed: _busy ? null : _pick,
                     icon: const Icon(Icons.upload_file),
                     label: const Text('Choose file'),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      _fileName ?? 'PDF, CSV, OFX, QFX or QIF',
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                    ),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _fromPaperless,
+                    icon: const Icon(Icons.cloud_download_outlined),
+                    label: const Text('From Paperless'),
                   ),
                 ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _fileName ?? 'PDF, CSV, Excel, OFX, QIF, camt.053 or MT940',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
               if (_busy && _pdf == null && _ext == 'pdf')
                 const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),

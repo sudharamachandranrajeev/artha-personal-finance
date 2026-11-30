@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Transactions list scrolls smoothly with hundreds of entries: it now builds only the days
+  on screen. Keys typed in the search box no longer act as review shortcuts.
 - Reviewing is quicker and safer. Swipe an entry right to mark it reviewed, or left to choose
   its category. On a keyboard, **C** sets the category of the current entry. Marking reviewed,
   setting a category and deleting a transaction now show **Undo**; **Ctrl+Z** works too.

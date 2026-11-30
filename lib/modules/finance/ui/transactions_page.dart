@@ -67,6 +67,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
   List<EntryView> _rows = const [];
   final _keys = <String, GlobalKey>{};
   final _focus = FocusNode(debugLabel: 'review');
+  final _searchFocus = FocusNode(debugLabel: 'search');
 
   /// Rows swiped away, hidden until the list reloads without them.
   final _gone = <String>{};
@@ -80,6 +81,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     super.initState();
     // The keyboard cursor only shows while the list has focus.
     _focus.addListener(() => setState(() {}));
+    _searchFocus.addListener(() => setState(() {}));
   }
 
   @override
@@ -87,6 +89,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     _debounce?.cancel();
     _search.dispose();
     _focus.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -167,6 +170,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent e) {
+    // Typing in the search box is text, not commands.
+    if (_searchFocus.hasFocus) return KeyEventResult.ignored;
     if (e is KeyDownEvent &&
         e.logicalKey == LogicalKeyboardKey.keyZ &&
         (HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed)) {
@@ -211,7 +216,6 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     final toReview = ref.watch(reviewCountProvider).value ?? 0;
     return PageScaffold(
       title: 'Transactions',
-      banner: 'page.transactions',
       actions: [
         HintIconButton(
           'tx.words',
@@ -234,8 +238,11 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
           label: const Text('Transaction'),
         ),
       ),
-      children: [
-        Wrap(
+      body: _body(
+        entries,
+        list,
+        accounts,
+        filters: Wrap(
           spacing: 12,
           runSpacing: 12,
           children: [
@@ -245,6 +252,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
                 'tx.search',
                 child: TextField(
                   controller: _search,
+                  focusNode: _searchFocus,
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.search),
                     hintText: 'Search',
@@ -295,74 +303,133 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
               ),
           ],
         ),
-        const SizedBox(height: 16),
-        AsyncView(
-          entries,
-          onRetry: () => ref.invalidate(entriesProvider),
-          builder: (fresh) {
-            // A swiped row stays hidden until the reload drops it; if it
-            // comes back (undo), it shows again.
-            _gone.retainAll({for (final v in fresh) v.entry.id});
-            final rows = _gone.isEmpty ? fresh : [...fresh.where((v) => !_gone.contains(v.entry.id))];
-            _rows = rows;
-            if (rows.isEmpty && _review) {
-              return EmptyState(
-                icon: Icons.task_alt,
-                title: 'All reviewed',
-                message: 'New imports land here until you have looked at them.',
-                actions: [OutlinedButton(onPressed: () => _setReview(false), child: const Text('Show all'))],
-              );
-            }
-            if (rows.isEmpty) {
-              return EmptyState(
-                icon: Icons.receipt_long_outlined,
-                title: _query.isEmpty ? 'No transactions yet' : 'Nothing matches "$_query"',
-                message: _query.isEmpty
-                    ? 'Record one with the button below, or import a bank statement.'
-                    : null,
-              );
-            }
-            final skin = ArthaSkin.of(context);
-            final ids = {for (final v in rows) v.entry.id};
-            _selected.retainAll(ids);
-            _keys.removeWhere((id, _) => !ids.contains(id));
-            final index = {for (final (i, v) in rows.indexed) v.entry.id: i};
-            final column = Column(
+      ),
+    );
+  }
+
+  /// The page as a lazily built list: one item per day, made only when it
+  /// scrolls into view, so 500 entries cost what a screenful does.
+  Widget _body(
+    AsyncValue<List<EntryView>> entries,
+    List<Account> list,
+    Map<String, Account> accounts, {
+    required Widget filters,
+  }) {
+    Widget box(Widget child) => SliverToBoxAdapter(child: Readable(child: child));
+    final fresh = entries.value;
+    final content = fresh == null
+        ? [
+            box(
+              AsyncView(
+                entries,
+                onRetry: () => ref.invalidate(entriesProvider),
+                builder: (_) => const SizedBox.shrink(),
+              ),
+            ),
+          ]
+        : _rowSlivers(fresh, list, accounts, box);
+    return Focus(
+      focusNode: _focus,
+      autofocus: _review,
+      onKeyEvent: _onKey,
+      child: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            // Room for the FAB and whatever floats over the bottom.
+            padding: EdgeInsets.fromLTRB(16, 8, 16, 96 + MediaQuery.paddingOf(context).bottom),
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                box(const HintBanner('page.transactions')),
+                box(filters),
+                box(const SizedBox(height: 16)),
+                ...content,
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _rowSlivers(
+    List<EntryView> fresh,
+    List<Account> list,
+    Map<String, Account> accounts,
+    Widget Function(Widget) box,
+  ) {
+    // A swiped row stays hidden until the reload drops it; if it comes back
+    // (undo), it shows again.
+    _gone.retainAll({for (final v in fresh) v.entry.id});
+    final rows = _gone.isEmpty ? fresh : [...fresh.where((v) => !_gone.contains(v.entry.id))];
+    _rows = rows;
+    if (rows.isEmpty && _review) {
+      return [
+        box(
+          EmptyState(
+            icon: Icons.task_alt,
+            title: 'All reviewed',
+            message: 'New imports land here until you have looked at them.',
+            actions: [OutlinedButton(onPressed: () => _setReview(false), child: const Text('Show all'))],
+          ),
+        ),
+      ];
+    }
+    if (rows.isEmpty) {
+      return [
+        box(
+          EmptyState(
+            icon: Icons.receipt_long_outlined,
+            title: _query.isEmpty ? 'No transactions yet' : 'Nothing matches "$_query"',
+            message: _query.isEmpty ? 'Record one with the button below, or import a bank statement.' : null,
+          ),
+        ),
+      ];
+    }
+    final skin = ArthaSkin.of(context);
+    final ids = {for (final v in rows) v.entry.id};
+    _selected.retainAll(ids);
+    _keys.removeWhere((id, _) => !ids.contains(id));
+    final index = {for (final (i, v) in rows.indexed) v.entry.id: i};
+    final days = groupByDate(rows, (v) => v.entry.date);
+    return [
+      if (_review) box(_reviewBar(rows, list)),
+      SliverList.builder(
+        itemCount: days.length,
+        itemBuilder: (context, i) {
+          final (date, day) = days[i];
+          return Readable(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (_review) _reviewBar(rows, list),
-                for (final (date, list) in groupByDate(rows, (v) => v.entry.date)) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
-                    child: Text(
-                      niceDate(date),
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: skin.muted),
-                    ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+                  child: Text(
+                    niceDate(date),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: skin.muted),
                   ),
-                  Card(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [for (final v in list) _txRow(v, accounts, index[v.entry.id]!)],
-                    ),
+                ),
+                Card(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [for (final v in day) _txRow(v, accounts, index[v.entry.id]!)],
                   ),
-                ],
-                if (rows.length >= 500)
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      'Showing the latest 500. Search or pick an account to narrow it down.',
-                      style: TextStyle(color: skin.muted),
-                    ),
-                  ),
+                ),
               ],
-            );
-            return _review
-                ? Focus(focusNode: _focus, autofocus: true, onKeyEvent: _onKey, child: column)
-                : column;
-          },
+            ),
+          );
+        },
+      ),
+      if (rows.length >= 500)
+        box(
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              'Showing the latest 500. Search or pick an account to narrow it down.',
+              style: TextStyle(color: skin.muted),
+            ),
+          ),
         ),
-      ],
-    );
+    ];
   }
 
   Widget _reviewBar(List<EntryView> rows, List<Account> accounts) {
@@ -465,7 +532,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       child: Container(
         key: _keys.putIfAbsent(id, GlobalKey.new),
         decoration: BoxDecoration(
-          color: index == _cursor.clamp(0, _rows.length - 1) && _focus.hasFocus
+          color: index == _cursor.clamp(0, _rows.length - 1) && _focus.hasFocus && !_searchFocus.hasFocus
               ? scheme.primary.withValues(alpha: 0.08)
               : null,
           borderRadius: BorderRadius.circular(16),

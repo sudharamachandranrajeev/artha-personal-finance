@@ -1,5 +1,6 @@
 import 'package:artha/modules/finance/domain/accounting.dart';
 import 'package:artha/modules/finance/domain/ledger.dart';
+import 'package:artha/ui/components.dart';
 import 'package:brahma_core/brahma_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -272,6 +273,39 @@ void main() {
     await app.tapText('Delete');
     expect(find.text('Car insurance'), findsNothing);
     expect(await tester.runAsync(app.ledger.planned), isEmpty);
+    expect(tester.takeException(), isNull);
+    await app.close();
+  });
+
+  testWidgets('a long list builds only what is on screen; search typing is not a command', (tester) async {
+    final app = AppHarness(tester)..desktop();
+    await app.open(
+      seed: (ledger) async {
+        await seed(ledger);
+        final bank = await ledger.saveAccount(name: 'Monzo', subtype: 'current', commodityId: 'GBP');
+        final ids = await ledger.saveEntries([
+          for (var i = 0; i < 400; i++)
+            simpleEntry(
+              date: addDays(today(), -i),
+              currency: 'GBP',
+              accountId: bank,
+              categoryId: uncategorizedId,
+              amount: 100 + i,
+              payee: 'SHOP $i',
+            ),
+        ]);
+        await ledger.setReviewed(ids, reviewed: false);
+      },
+    );
+    await app.run();
+    await app.tapText('400 imported entries to review');
+    expect(find.text('To review (400)'), findsOneWidget);
+    expect(find.text('SHOP 0'), findsOneWidget);
+    expect(find.byType(TxRow).evaluate().length, lessThan(60), reason: 'rows off screen are not built');
+    await app.tap(find.byType(TextField).first);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+    await app.settle();
+    expect(find.text('To review (400)'), findsOneWidget, reason: 'R typed in search marks nothing');
     expect(tester.takeException(), isNull);
     await app.close();
   });

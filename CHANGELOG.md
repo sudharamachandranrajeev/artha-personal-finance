@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- The Transactions list scrolls smoothly with hundreds of entries: it now builds only the days
-  on screen. Keys typed in the search box no longer act as review shortcuts.
+- The Transactions list and each account's page scroll smoothly with thousands of entries: they
+  now build only the days on screen. Keys typed in the search box no longer act as review shortcuts.
 - The trial balance (Reports, and the AI books check) is about 4 times faster with big books.
 - Reviewing is quicker and safer. Swipe an entry right to mark it reviewed, or left to choose
   its category. On a keyboard, **C** sets the category of the current entry. Marking reviewed,

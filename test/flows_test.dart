@@ -306,6 +306,13 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
     await app.settle();
     expect(find.text('To review (400)'), findsOneWidget, reason: 'R typed in search marks nothing');
+    // The account's own ledger is built lazily too.
+    await tester.pageBack();
+    await app.settle();
+    await app.go('Accounts');
+    await app.tapText('Monzo');
+    expect(find.text('SHOP 0'), findsOneWidget);
+    expect(find.byType(TxRow).evaluate().length, lessThan(60));
     expect(tester.takeException(), isNull);
     await app.close();
   });

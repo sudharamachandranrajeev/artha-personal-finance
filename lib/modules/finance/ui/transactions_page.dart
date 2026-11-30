@@ -315,7 +315,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     Map<String, Account> accounts, {
     required Widget filters,
   }) {
-    Widget box(Widget child) => SliverToBoxAdapter(child: Readable(child: child));
+    const box = boxSliver;
     final fresh = entries.value;
     final content = fresh == null
         ? [
@@ -327,36 +327,22 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
               ),
             ),
           ]
-        : _rowSlivers(fresh, list, accounts, box);
+        : _rowSlivers(fresh, list, accounts);
     return Focus(
       focusNode: _focus,
       autofocus: _review,
       onKeyEvent: _onKey,
-      child: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            // Room for the FAB and whatever floats over the bottom.
-            padding: EdgeInsets.fromLTRB(16, 8, 16, 96 + MediaQuery.paddingOf(context).bottom),
-            sliver: SliverMainAxisGroup(
-              slivers: [
-                box(const HintBanner('page.transactions')),
-                box(filters),
-                box(const SizedBox(height: 16)),
-                ...content,
-              ],
-            ),
-          ),
-        ],
-      ),
+      child: sliverPage(context, [
+        box(const HintBanner('page.transactions')),
+        box(filters),
+        box(const SizedBox(height: 16)),
+        ...content,
+      ]),
     );
   }
 
-  List<Widget> _rowSlivers(
-    List<EntryView> fresh,
-    List<Account> list,
-    Map<String, Account> accounts,
-    Widget Function(Widget) box,
-  ) {
+  List<Widget> _rowSlivers(List<EntryView> fresh, List<Account> list, Map<String, Account> accounts) {
+    const box = boxSliver;
     // A swiped row stays hidden until the reload drops it; if it comes back
     // (undo), it shows again.
     _gone.retainAll({for (final v in fresh) v.entry.id});
@@ -393,32 +379,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     final days = groupByDate(rows, (v) => v.entry.date);
     return [
       if (_review) box(_reviewBar(rows, list)),
-      SliverList.builder(
-        itemCount: days.length,
-        itemBuilder: (context, i) {
-          final (date, day) = days[i];
-          return Readable(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
-                  child: Text(
-                    niceDate(date),
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: skin.muted),
-                  ),
-                ),
-                Card(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [for (final v in day) _txRow(v, accounts, index[v.entry.id]!)],
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
+      daysSliver(days, (v) => _txRow(v, accounts, index[v.entry.id]!)),
       if (rows.length >= 500)
         box(
           Padding(

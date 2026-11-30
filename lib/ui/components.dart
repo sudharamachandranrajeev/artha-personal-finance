@@ -26,6 +26,51 @@ List<(String, List<T>)> groupByDate<T>(List<T> rows, String Function(T) dateOf) 
   return out;
 }
 
+/// A page body that scrolls lazily, padded like [PageScaffold]'s list.
+/// Wrap plain widgets with [boxSliver].
+Widget sliverPage(BuildContext context, List<Widget> slivers) => CustomScrollView(
+  slivers: [
+    SliverPadding(
+      // Room for the FAB and whatever floats over the bottom.
+      padding: EdgeInsets.fromLTRB(16, 8, 16, 96 + MediaQuery.paddingOf(context).bottom),
+      sliver: SliverMainAxisGroup(slivers: slivers),
+    ),
+  ],
+);
+
+/// A plain widget as a sliver, at the readable page width.
+Widget boxSliver(Widget child) => SliverToBoxAdapter(child: Readable(child: child));
+
+/// Rows grouped by day: a date caption over a card of rows. Each day is
+/// built only when it scrolls into view, so thousands of rows cost what a
+/// screenful does.
+Widget daysSliver<T>(List<(String, List<T>)> days, Widget Function(T) row) => SliverList.builder(
+  itemCount: days.length,
+  itemBuilder: (context, i) {
+    final (date, day) = days[i];
+    return Readable(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+            child: Text(
+              niceDate(date),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: ArthaSkin.of(context).muted),
+            ),
+          ),
+          Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [for (final r in day) row(r)],
+            ),
+          ),
+        ],
+      ),
+    );
+  },
+);
+
 /// Bold section title with an optional trailing widget and muted action.
 class SectionHeader extends StatelessWidget {
   const SectionHeader(this.title, {super.key, this.trailing, this.actionLabel, this.onAction});

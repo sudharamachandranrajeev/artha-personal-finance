@@ -2,9 +2,38 @@ import 'dart:convert';
 
 import 'package:brahma_core/brahma_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/providers.dart';
+import '../../../app/session.dart';
 import '../../../db/database.dart';
 import '../domain/accounting.dart';
+
+/// Shows [message] with an Undo button. Undo runs [undo] as a write (screens
+/// refresh, a sync is queued), even after the screen that made the change
+/// has closed.
+void showUndo(BuildContext context, String message, Future<void> Function(AppSession s) undo) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(message),
+      persist: false,
+      action: SnackBarAction(
+        label: 'Undo',
+        onPressed: () async {
+          try {
+            await undo(container.read(sessionProvider));
+            container.read(revisionProvider.notifier).bump();
+            container.read(syncProvider.notifier).soon();
+          } catch (e) {
+            messenger.showSnackBar(SnackBar(content: Text('Could not undo: ${describeError(e)}')));
+          }
+        },
+      ),
+    ),
+  );
+}
 
 extension AccountX on Account {
   AccountKind get accountKind => accountKindOf(kind);

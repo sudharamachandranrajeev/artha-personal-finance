@@ -118,6 +118,7 @@ const arthaHints = <String, String>{
       'Bills and subscriptions: the ones Artha spots in your history and the ones you add. They feed '
       'Upcoming bills and the 90-day forecast. Hide a spotted one that is not really a bill.',
   'tx.review':
-      'Imported entries wait here until you have looked at them. Select some to set their category '
-      'or mark them reviewed; on a keyboard, arrows move and R marks the current one.',
+      'Imported entries wait here until you have looked at them. Swipe right to mark one reviewed, '
+      'left to choose its category, or select several. On a keyboard: arrows move, R marks '
+      'reviewed, C sets the category, Ctrl+Z undoes.',
 };

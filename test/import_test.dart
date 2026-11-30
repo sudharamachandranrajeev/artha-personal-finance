@@ -500,5 +500,42 @@ void main() {
       expect(await legs(t), {bank, savings});
       expect([await reviewed(a), await reviewed(b), await reviewed(t)], [true, true, false]);
     });
+
+    test('undo puts a filed or deleted entry back exactly', () async {
+      final id = await ledger.saveEntry(
+        simpleEntry(
+          date: '2026-10-03',
+          currency: 'GBP',
+          accountId: bank,
+          categoryId: uncategorizedId,
+          amount: 900,
+          payee: 'CORNER SHOP',
+        ),
+      );
+      await ledger.setReviewed([id], reviewed: false);
+      Future<(Entry, List<Posting>)> snap() async => (
+        await (db.select(db.entries)..where((e) => e.id.equals(id))).getSingle(),
+        await (db.select(db.postings)..where((p) => p.entryId.equals(id))).get(),
+      );
+      String legs((Entry, List<Posting>) s) => ([...s.$2]..sort((a, b) => a.position.compareTo(b.position)))
+          .map((p) => '${p.accountId}:${p.amount}:${p.value}')
+          .join(',');
+      final before = await snap();
+
+      await ledger.recategorise([id], 'cat.groceries');
+      expect(legs(await snap()), isNot(legs(before)));
+      await ledger.restoreEntries([before]);
+      var now = await snap();
+      expect(legs(now), legs(before));
+      expect(now.$1.reviewed, isFalse);
+      expect(now.$1.payee, 'CORNER SHOP');
+
+      await ledger.deleteEntry(id);
+      await ledger.restoreEntries([before]);
+      now = await snap();
+      expect(now.$1.deleted, isFalse);
+      expect(legs(now), legs(before));
+      expect((await ledger.balances())[bank]?.amount, -900);
+    });
   });
 }

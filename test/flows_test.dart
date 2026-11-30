@@ -276,6 +276,61 @@ void main() {
     await app.close();
   });
 
+  testWidgets('review: swipe, undo, C for category and Ctrl+Z', (tester) async {
+    final app = AppHarness(tester)..desktop();
+    late List<String> ids;
+    await app.open(
+      seed: (ledger) async {
+        await seed(ledger);
+        final bank = await ledger.saveAccount(name: 'Monzo', subtype: 'current', commodityId: 'GBP');
+        ids = [
+          for (final (i, payee) in ['TESCO STORES', 'PRET A MANGER'].indexed)
+            await ledger.saveEntry(
+              simpleEntry(
+                date: addDays(today(), -i),
+                currency: 'GBP',
+                accountId: bank,
+                categoryId: uncategorizedId,
+                amount: 500 + i,
+                payee: payee,
+              ),
+            ),
+        ];
+        await ledger.setReviewed(ids, reviewed: false);
+      },
+    );
+    await app.run();
+    await app.tapText('2 imported entries to review');
+    expect(find.text('To review (2)'), findsOneWidget);
+
+    // Swipe right marks it reviewed; Undo brings it back.
+    await tester.drag(find.text('TESCO STORES'), const Offset(600, 0));
+    await app.settle();
+    expect(find.text('To review (1)'), findsOneWidget);
+    expect(find.text('TESCO STORES'), findsNothing);
+    await app.tapText('Undo');
+    expect(find.text('To review (2)'), findsOneWidget);
+    expect(find.text('TESCO STORES'), findsOneWidget);
+
+    // C files the row under the cursor; Ctrl+Z puts its category back.
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await app.settle();
+    await app.tapText('Groceries');
+    expect(find.text('Filed 1 entry'), findsOneWidget);
+    expect(find.text('To review (1)'), findsOneWidget);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await app.settle();
+    expect(find.text('To review (2)'), findsOneWidget);
+    final legs = await tester.runAsync(
+      () => (app.ledger.db.select(app.ledger.db.postings)..where((p) => p.entryId.equals(ids[0]))).get(),
+    );
+    expect(legs!.map((p) => p.accountId), contains(uncategorizedId));
+    expect(tester.takeException(), isNull);
+    await app.close();
+  });
+
   testWidgets('work through the review queue with the keyboard and in bulk', (tester) async {
     final app = AppHarness(tester)..desktop();
     late List<String> ids;

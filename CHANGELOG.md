@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Reviewing is quicker and safer. Swipe an entry right to mark it reviewed, or left to choose
+  its category. On a keyboard, **C** sets the category of the current entry. Marking reviewed,
+  setting a category and deleting a transaction now show **Undo**; **Ctrl+Z** works too.
 - **From Paperless** on the import screen pulls a statement straight from your own Paperless-ngx
   server. Connect once with the server address and an API token (Paperless → My Profile), pick
   the tag your statements carry, then choose a statement from the list, newest first. The token

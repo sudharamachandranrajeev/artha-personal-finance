@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The trial balance (Reports, and the AI books check) is about 4 times faster with big books.
 - Reviewing is quicker and safer. Swipe an entry right to mark it reviewed, or left to choose
   its category. On a keyboard, **C** sets the category of the current entry. Marking reviewed,
   setting a category and deleting a transaction now show **Undo**; **Ctrl+Z** works too.

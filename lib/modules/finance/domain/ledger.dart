@@ -627,6 +627,28 @@ class Ledger {
     await store.touch(db.entries, id);
   }
 
+  /// Puts entries back exactly as they were in [snapshot] (for undo): date,
+  /// text, lines and review state. A deleted entry comes back.
+  Future<void> restoreEntries(List<(Entry, List<Posting>)> snapshot) => db.transaction(() async {
+    for (final (e, postings) in snapshot) {
+      final lines = [...postings]..sort((a, b) => a.position.compareTo(b.position));
+      await saveEntry(
+        EntryInput(
+          id: e.id,
+          date: e.date,
+          currency: e.currency,
+          payee: e.payee,
+          memo: e.memo,
+          status: e.status,
+          tags: (jsonDecode(e.tags) as List).cast<String>(),
+          importRef: e.importRef,
+          reviewed: e.reviewed,
+          postings: [for (final p in lines) PostingInput(p.accountId, p.amount, p.value, memo: p.memo)],
+        ),
+      );
+    }
+  });
+
   /// Takes entries out of the review queue, or puts them back.
   Future<void> setReviewed(Iterable<String> ids, {bool reviewed = true}) => db.transaction(() async {
     for (final id in ids.toSet()) {

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/session.dart';
 import '../../../db/database.dart';
 import '../domain/ledger.dart';
 import '../../../ui/components.dart';
@@ -67,6 +68,13 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
   final _keys = <String, GlobalKey>{};
   final _focus = FocusNode(debugLabel: 'review');
 
+  /// Rows swiped away, hidden until the list reloads without them.
+  final _gone = <String>{};
+
+  /// The last change made here, for Ctrl+Z.
+  Future<void> Function(AppSession s)? _undo;
+  List<Account> _accounts = const [];
+
   @override
   void initState() {
     super.initState();
@@ -89,15 +97,47 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
     if (on) _focus.requestFocus();
   });
 
-  Future<void> _markReviewed(Iterable<String> ids) async {
-    final list = ids.toList();
-    if (list.isEmpty) return;
-    final ok = await guarded(context, () => ref.mutate((s) => s.ledger.setReviewed(list)));
-    if (ok && mounted) setState(() => _selected.removeAll(list));
+  /// Offers Undo for a change, on screen and with Ctrl+Z.
+  void _offerUndo(String message, Future<void> Function(AppSession s) undo) {
+    Future<void> once(AppSession s) async {
+      _undo = null;
+      await undo(s);
+    }
+
+    _undo = once;
+    showUndo(context, message, once);
   }
 
-  Future<void> _setCategory(List<Account> accounts) async {
-    final ids = _selected.toList();
+  Future<void> _undoLast() async {
+    final undo = _undo;
+    if (undo == null) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    _undo = null;
+    if (await guarded(context, () => ref.mutate(undo)) && mounted) showMessage(context, 'Undone');
+  }
+
+  Future<bool> _markReviewed(Iterable<String> ids) async {
+    final list = ids.toList();
+    if (list.isEmpty) return false;
+    final ok = await guarded(context, () => ref.mutate((s) => s.ledger.setReviewed(list)));
+    if (!ok || !mounted) return false;
+    setState(() => _selected.removeAll(list));
+    _offerUndo('Marked ${list.length} reviewed', (s) => s.ledger.setReviewed(list, reviewed: false));
+    return true;
+  }
+
+  /// The entries a key or bar action applies to: the ticked ones, else the
+  /// one under the cursor.
+  List<String> get _targets => _selected.isNotEmpty
+      ? _selected.toList()
+      : [if (_rows.isNotEmpty) _rows[_cursor.clamp(0, _rows.length - 1)].entry.id];
+
+  Future<void> _setCategory(List<Account> accounts, List<String> ids) async {
+    if (ids.isEmpty) return;
+    final before = [
+      for (final v in _rows)
+        if (ids.contains(v.entry.id)) (v.entry, v.postings),
+    ];
     final categories = accounts.where((a) => a.isCategory && !a.closed && a.id != uncategorizedId).toList()
       ..sort((a, b) => a.kind == b.kind ? a.name.compareTo(b.name) : a.kind.compareTo(b.kind));
     final picked = await showDialog<String>(
@@ -117,17 +157,22 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       () async => changed = await ref.mutate((s) => s.ledger.recategorise(ids, picked)),
     );
     if (!ok || !mounted) return;
-    setState(_selected.clear);
+    setState(() => _selected.removeAll(ids));
     final left = ids.length - changed;
-    showMessage(
-      context,
-      left == 0
-          ? 'Filed $changed ${changed == 1 ? 'entry' : 'entries'}'
-          : 'Filed $changed; $left left alone (transfers and splits change in the editor)',
-    );
+    final message = left == 0
+        ? 'Filed $changed ${changed == 1 ? 'entry' : 'entries'}'
+        : 'Filed $changed; $left left alone (transfers and splits change in the editor)';
+    if (changed == 0) return showMessage(context, message);
+    _offerUndo(message, (s) => s.ledger.restoreEntries(before));
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent e) {
+    if (e is KeyDownEvent &&
+        e.logicalKey == LogicalKeyboardKey.keyZ &&
+        (HardwareKeyboard.instance.isControlPressed || HardwareKeyboard.instance.isMetaPressed)) {
+      _undoLast();
+      return KeyEventResult.handled;
+    }
     if (!_review || _rows.isEmpty || e is KeyUpEvent) return KeyEventResult.ignored;
     final at = _cursor.clamp(0, _rows.length - 1);
     final current = _rows[at].entry.id;
@@ -147,6 +192,8 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
         _markReviewed([current]);
       case LogicalKeyboardKey.space when e is KeyDownEvent:
         setState(() => _selected.contains(current) ? _selected.remove(current) : _selected.add(current));
+      case LogicalKeyboardKey.keyC when e is KeyDownEvent:
+        _setCategory(_accounts, _targets);
       case LogicalKeyboardKey.enter when e is KeyDownEvent:
         openEntryEditor(context, existing: _rows[at]);
       default:
@@ -158,6 +205,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
   @override
   Widget build(BuildContext context) {
     final list = ref.watch(accountsProvider).value ?? const <Account>[];
+    _accounts = list;
     final accounts = {for (final a in list) a.id: a};
     final entries = ref.watch(entriesProvider((query: _query, accountId: _account, review: _review)));
     final toReview = ref.watch(reviewCountProvider).value ?? 0;
@@ -251,7 +299,11 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
         AsyncView(
           entries,
           onRetry: () => ref.invalidate(entriesProvider),
-          builder: (rows) {
+          builder: (fresh) {
+            // A swiped row stays hidden until the reload drops it; if it
+            // comes back (undo), it shows again.
+            _gone.retainAll({for (final v in fresh) v.entry.id});
+            final rows = _gone.isEmpty ? fresh : [...fresh.where((v) => !_gone.contains(v.entry.id))];
             _rows = rows;
             if (rows.isEmpty && _review) {
               return EmptyState(
@@ -335,7 +387,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
             ),
             Text(_selected.isEmpty ? 'Select entries' : '${_selected.length} selected'),
             FilledButton.tonalIcon(
-              onPressed: _selected.isEmpty ? null : () => _setCategory(accounts),
+              onPressed: _selected.isEmpty ? null : () => _setCategory(accounts, _selected.toList()),
               icon: const Icon(Icons.category_outlined),
               label: const Text('Set category'),
             ),
@@ -384,15 +436,42 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       onTap: () => openEntryEditor(context, existing: v),
     );
     if (!_review) return row;
-    return Container(
-      key: _keys.putIfAbsent(id, GlobalKey.new),
-      decoration: BoxDecoration(
-        color: index == _cursor.clamp(0, _rows.length - 1) && _focus.hasFocus
-            ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.08)
-            : null,
-        borderRadius: BorderRadius.circular(16),
+    final scheme = Theme.of(context).colorScheme;
+    Widget swipeLabel(IconData icon, String text, Color color, Alignment align) => Container(
+      alignment: align,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(16)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [Icon(icon, size: 20), const SizedBox(width: 8), Text(text)],
       ),
-      child: row,
+    );
+    // Swipe right: reviewed. Swipe left: choose a category.
+    return Dismissible(
+      key: ValueKey('swipe-$id'),
+      background: swipeLabel(Icons.done, 'Reviewed', scheme.primaryContainer, Alignment.centerLeft),
+      secondaryBackground: swipeLabel(
+        Icons.category_outlined,
+        'Category',
+        scheme.secondaryContainer,
+        Alignment.centerRight,
+      ),
+      confirmDismiss: (direction) async {
+        if (direction == DismissDirection.startToEnd) return _markReviewed([id]);
+        await _setCategory(_accounts, [id]);
+        return false;
+      },
+      onDismissed: (_) => setState(() => _gone.add(id)),
+      child: Container(
+        key: _keys.putIfAbsent(id, GlobalKey.new),
+        decoration: BoxDecoration(
+          color: index == _cursor.clamp(0, _rows.length - 1) && _focus.hasFocus
+              ? scheme.primary.withValues(alpha: 0.08)
+              : null,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: row,
+      ),
     );
   }
 }

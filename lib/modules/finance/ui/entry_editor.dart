@@ -426,8 +426,13 @@ class _EntryEditorPageState extends ConsumerState<EntryEditorPage> {
       return;
     }
     if (!mounted) return;
-    if (await guarded(context, () => ref.mutate((s) => s.ledger.deleteEntry(_existing!.entry.id))) &&
-        mounted) {
+    final before = _existing!;
+    if (await guarded(context, () => ref.mutate((s) => s.ledger.deleteEntry(before.entry.id))) && mounted) {
+      showUndo(
+        context,
+        'Transaction deleted',
+        (s) => s.ledger.restoreEntries([(before.entry, before.postings)]),
+      );
       Navigator.pop(context);
     }
   }

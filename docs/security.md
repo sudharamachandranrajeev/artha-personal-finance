@@ -62,7 +62,8 @@ or read other files.
 
 **Technical detail:**
 
-- Readers are pure Dart. They run no shell commands and open no network connections.
+- Readers are pure Dart and open no network connections. The only programs Artha starts while
+  importing are the text-recognition engines for scans (below), with fixed arguments and no shell.
 - XML (camt, xlsx, ods) is parsed by `package:xml`, which does not fetch external entities or
   DTDs.
 - Zip parts are capped at 50 MB each, so a "zip bomb" is refused. The sheet path inside an xlsx
@@ -71,6 +72,26 @@ or read other files.
   checks that it finishes quickly.
 - Parsing runs in a background isolate, so a hostile file can at worst fail its own import.
 - Nothing is imported when a check fails. The user sees why.
+
+### Scanned statements and photos
+
+**What it means for you:** a scan or photo is read on your own device. The picture is not sent
+anywhere and is not saved to disk. A scan imports only when its printed balances add up, so a
+misread figure cannot slip into your books.
+
+**Technical detail (`lib/modules/finance/import/ocr.dart`):**
+
+- Each platform's own text recognition: Windows' built-in `Windows.Media.Ocr`, Google ML Kit's
+  bundled Latin model on Android, and tesseract on Linux. None downloads models or calls a server.
+- Pictures go to the engine in memory: base64 on Windows PowerShell's stdin, a PGM on tesseract's
+  stdin, NV21 bytes to ML Kit. No temporary image files.
+- Windows PowerShell is started by its full path under `%SystemRoot%`, never from `PATH`, with a
+  fixed script; the picture is data, never code. tesseract is run without a shell.
+- ML Kit's usage-metrics transport (`TransportBackendDiscovery`) is removed from the Android
+  manifest, so it uploads nothing. Recognition runs on the phone either way.
+- Scans have no "I have checked it" override: unlike a text PDF without balances, a scan imports
+  only when every printed figure agrees with the rows. Figures the engine was unsure of, or that
+  Artha corrected (O read for 0, a pound sign read as E), are listed for the user to check.
 
 ### From Paperless-ngx
 

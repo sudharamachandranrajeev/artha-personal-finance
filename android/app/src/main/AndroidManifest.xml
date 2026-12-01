@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Sync with the user's own server and daily exchange rates. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- App lock: fingerprint, face or the device PIN (local_auth). -->
@@ -100,6 +101,12 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+            <!-- ML Kit (reading scanned statements) would send usage metrics to
+             Google through this transport; without its backend nothing is
+             uploaded. Recognition itself runs on the phone either way. -->
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            tools:node="remove"/>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

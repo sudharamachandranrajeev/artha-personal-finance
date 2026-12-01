@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:artha/modules/finance/import/ocr.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import 'dart:convert';
@@ -67,4 +68,72 @@ void usePdfiumForTests() {
       .firstWhere((f) => f.path.endsWith(Platform.isWindows ? 'pdfium.dll' : 'libpdfium.so'));
   Pdfrx.pdfiumModulePath = lib.absolute.path;
   Pdfrx.cacheDirectoryPath = Directory.systemTemp.createTempSync('pdfrx').path;
+}
+
+/// An image-only PDF, one A4 page per picture: what a scanner makes.
+Uint8List buildScanPdf(List<GrayImage> pages) {
+  final out = BytesBuilder();
+  final offsets = <int>[];
+  void write(String s) => out.add(latin1.encode(s));
+  void object(String head, [List<int>? stream]) {
+    offsets.add(out.length);
+    write('${offsets.length} 0 obj\n$head\n');
+    if (stream != null) {
+      write('stream\n');
+      out.add(stream);
+      write('\nendstream\n');
+    }
+    write('endobj\n');
+  }
+
+  write('%PDF-1.4\n');
+  final kids = [for (var i = 0; i < pages.length; i++) '${3 + i * 3} 0 R'].join(' ');
+  object('<< /Type /Catalog /Pages 2 0 R >>');
+  object('<< /Type /Pages /Kids [$kids] /Count ${pages.length} >>');
+  for (var i = 0; i < pages.length; i++) {
+    final id = 3 + i * 3;
+    final g = pages[i];
+    final content = latin1.encode('q 595 0 0 842 0 0 cm /Im1 Do Q\n');
+    object(
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] '
+      '/Resources << /XObject << /Im1 ${id + 2} 0 R >> >> /Contents ${id + 1} 0 R >>',
+    );
+    object('<< /Length ${content.length} >>', content);
+    final image = zlib.encode(g.pixels);
+    object(
+      '<< /Type /XObject /Subtype /Image /Width ${g.width} /Height ${g.height} /ColorSpace /DeviceGray '
+      '/BitsPerComponent 8 /Filter /FlateDecode /Length ${image.length} >>',
+      image,
+    );
+  }
+  final xref = out.length;
+  write('xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n');
+  for (final o in offsets) {
+    write('${o.toString().padLeft(10, '0')} 00000 n \n');
+  }
+  write('trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n');
+  return out.toBytes();
+}
+
+/// Renders each page of [pdf] to gray at about 300 dpi, as a scanner would.
+Future<List<GrayImage>> scanPages(Uint8List pdf) async {
+  final doc = await PdfDocument.openData(pdf);
+  try {
+    return [
+      for (final page in doc.pages)
+        await page
+            .render(
+              fullWidth: page.width * 300 / 72,
+              fullHeight: page.height * 300 / 72,
+              backgroundColor: 0xFFFFFFFF,
+            )
+            .then((img) {
+              final g = GrayImage.fromColour(img!.pixels, img.width, img.height, bgra: true);
+              img.dispose();
+              return g;
+            }),
+    ];
+  } finally {
+    await doc.dispose();
+  }
 }

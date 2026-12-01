@@ -221,7 +221,8 @@ jobs:
           cp docs/quick-start.md "$dir/QUICK-START.md"
           cat > "$dir/README.txt" <<'EOF'
           Artha for Linux (x86-64). Needs GTK 3, libsecret and a running keyring
-          (GNOME Keyring or KWallet), which hold the database key.
+          (GNOME Keyring or KWallet), which hold the database key, and tesseract
+          to read scanned statements. install-linux.sh offers to install them.
 
             ./install.sh              adds Artha to your app menu (no root needed)
             ./install.sh --uninstall  removes it; your data stays
@@ -283,17 +284,19 @@ jobs:
         with:
           name: linux
           path: dist
-      - name: GTK, libsecret, a keyring and Xvfb
+      # tesseract under the installer's package names, so a renamed package
+      # shows up here rather than on a user's machine.
+      - name: GTK, libsecret, a keyring, tesseract and Xvfb
         run: |
           if command -v apt-get >/dev/null; then
             apt-get update -qq
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libgtk-3-0t64 libsecret-1-0 gnome-keyring dbus \
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libgtk-3-0t64 libsecret-1-0 gnome-keyring tesseract-ocr tesseract-ocr-eng dbus \
               libgl1-mesa-dri libegl1 libgles2 xvfb xauth >/dev/null
           elif command -v dnf >/dev/null; then
-            dnf install -y -q gtk3 libsecret gnome-keyring dbus-daemon dbus-tools mesa-dri-drivers mesa-libEGL libglvnd-gles \
+            dnf install -y -q gtk3 libsecret gnome-keyring tesseract tesseract-langpack-eng dbus-daemon dbus-tools mesa-dri-drivers mesa-libEGL libglvnd-gles \
               xorg-x11-server-Xvfb xorg-x11-xauth util-linux
           else
-            pacman -Syu --noconfirm --needed gtk3 libsecret gnome-keyring dbus mesa xorg-server-xvfb xorg-xauth >/dev/null
+            pacman -Syu --noconfirm --needed gtk3 libsecret gnome-keyring tesseract tesseract-data-eng dbus mesa xorg-server-xvfb xorg-xauth >/dev/null
           fi
       - name: Smoke test
         shell: bash

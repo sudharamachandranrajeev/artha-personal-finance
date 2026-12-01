@@ -6,12 +6,19 @@ import 'dart:typed_data';
 
 import 'package:pdfrx/pdfrx.dart';
 
+import 'ocr.dart';
 import 'statement.dart';
+
+export 'ocr.dart' show OcrEngine, platformOcr;
 
 /// One word on a page; x grows rightwards, y downwards from the page top.
 class PdfWord {
-  PdfWord(this.text, this.left, this.right, this.top, this.bottom);
+  PdfWord(this.text, this.left, this.right, this.top, this.bottom, {this.confidence});
   final String text;
+
+  /// How sure text recognition was (0-1), for words read from a scan by an
+  /// engine that says; null for real PDF text.
+  final double? confidence;
   final double left;
   final double right;
   final double top;
@@ -21,8 +28,11 @@ class PdfWord {
 
 /// Words sharing a baseline, left to right.
 class PdfLine {
-  PdfLine(this.page, this.words);
+  PdfLine(this.page, this.words, {this.scanned = false});
   final int page;
+
+  /// Read from a picture by text recognition rather than from PDF text.
+  final bool scanned;
   final List<PdfWord> words;
   double get top => words.map((w) => w.top).reduce((a, b) => a < b ? a : b);
   String get text => words.map((w) => w.text).join(' ');
@@ -31,8 +41,13 @@ class PdfLine {
 /// Larger documents are not a bank statement.
 const maxPdfPages = 200;
 
-/// Reads every page's text as lines, top to bottom.
-Future<List<PdfLine>> readPdfLines(Uint8List bytes) async {
+/// Pages without text are rendered at this many pixels per PDF point
+/// (about 300 dpi), which text recognition reads best.
+const _scanScale = 300 / 72;
+
+/// Reads every page's text as lines, top to bottom. Pages that are only a
+/// picture (a scan) are read with [ocr] when there is one.
+Future<List<PdfLine>> readPdfLines(Uint8List bytes, {OcrEngine? ocr}) async {
   await pdfrxFlutterInitialize();
   final PdfDocument doc;
   try {
@@ -49,12 +64,20 @@ Future<List<PdfLine>> readPdfLines(Uint8List bytes) async {
     final lines = <PdfLine>[];
     for (final page in doc.pages) {
       final raw = await page.loadText();
-      if (raw == null) continue;
-      lines.addAll(_lines(page.pageNumber, _words(raw, page.height)));
+      final words = raw == null ? const <PdfWord>[] : _words(raw, page.height);
+      if (words.isNotEmpty) {
+        lines.addAll(_lines(page.pageNumber, words));
+      } else if (ocr != null) {
+        lines.addAll(await _scanPage(page, ocr));
+      }
     }
     if (lines.isEmpty) {
       throw StatementFormatException(
-        'That PDF has no text in it (a scan or photo). Download the statement from online banking instead.',
+        ocr == null
+            ? 'That PDF has no text in it (a scan or photo), and this device cannot read scans. '
+                  'Download the statement from online banking instead.'
+            : 'No text could be read from that PDF. If it is a scan, scan it again more clearly, '
+                  'or download the statement from online banking instead.',
       );
     }
     return lines;
@@ -62,6 +85,110 @@ Future<List<PdfLine>> readPdfLines(Uint8List bytes) async {
     await doc.dispose();
   }
 }
+
+/// Renders a page in gray and reads it, in page points like real text.
+Future<List<PdfLine>> _scanPage(PdfPage page, OcrEngine ocr) async {
+  final w = (page.width * _scanScale).round(), h = (page.height * _scanScale).round();
+  final image = await page.render(
+    fullWidth: w.toDouble(),
+    fullHeight: h.toDouble(),
+    backgroundColor: 0xFFFFFFFF,
+    flags: PdfPageRenderFlags.grayscale,
+  );
+  if (image == null) return const [];
+  final GrayImage gray;
+  try {
+    gray = GrayImage.fromColour(image.pixels, image.width, image.height, bgra: true);
+  } finally {
+    image.dispose();
+  }
+  final words = await ocr.read(gray);
+  return scannedLines(page.pageNumber, words, 1 / _scanScale);
+}
+
+/// Lines from recognised words, scaled from pixels to the page's units,
+/// with misread figures put right where the shape is unmistakable.
+List<PdfLine> scannedLines(int page, List<PdfWord> words, double scale) => [
+  for (final l in _lines(page, [
+    for (final w in words)
+      PdfWord(
+        w.text,
+        w.left * scale,
+        w.right * scale,
+        w.top * scale,
+        w.bottom * scale,
+        confidence: w.confidence,
+      ),
+  ]))
+    PdfLine(l.page, fixScannedFigures(l.words), scanned: true),
+];
+
+/// A pound sign read as a letter, sometimes swallowing a following 1.
+final _poundAlone = RegExp(r'^[Ef£][l1I|]?$');
+
+/// Text shaped like an amount once letters that look like digits are
+/// read as digits: "1,2O4.5O", ",OOO.OO", "El2.50".
+final _amountish = RegExp(r'^[Ef£]?-?[0-9OolI|]*([,.][0-9OolI|]+)*[.,][0-9Oo]{2}$');
+
+/// Puts right what text recognition commonly gets wrong in figures: O for
+/// 0, l or I for 1, and a pound sign read as E or f. The sign is dropped
+/// rather than guessed (E is also how a euro sign misreads); the statement's
+/// currency comes from elsewhere on it. Words that are not figure-shaped
+/// (Oct, Ltd, I) are left alone. Any slip still meets the balance check.
+List<PdfWord> fixScannedFigures(List<PdfWord> words) {
+  final out = <PdfWord>[];
+  for (var i = 0; i < words.length; i++) {
+    var w = words[i];
+    final next = i + 1 < words.length ? words[i + 1] : null;
+    // "El" ",OOO.OO" or "El" "12.50": one amount split at the misread sign.
+    if (next != null &&
+        _poundAlone.hasMatch(w.text) &&
+        next.left - w.right < w.height &&
+        _amountish.hasMatch('${w.text.substring(1)}${next.text}')) {
+      w = PdfWord(
+        w.text + next.text,
+        w.left,
+        next.right,
+        w.top < next.top ? w.top : next.top,
+        w.bottom > next.bottom ? w.bottom : next.bottom,
+      );
+      i++;
+    }
+    final t = w.text;
+    if (_amountish.hasMatch(t) && t.contains(RegExp('[0-9,.]'))) {
+      final fixed = t
+          .replaceFirst(RegExp('^[Ef£]'), '')
+          .replaceAll(RegExp('[Oo]'), '0')
+          .replaceAll(RegExp('[lI|]'), '1');
+      // A changed figure is unsure by construction: it is listed for the
+      // user to check, and the balance check still applies.
+      if (fixed != t) w = PdfWord(fixed, w.left, w.right, w.top, w.bottom, confidence: 0);
+    }
+    out.add(w);
+  }
+  return out;
+}
+
+/// Reads a photo of a statement page.
+Future<List<PdfLine>> readPhotoLines(Uint8List bytes, OcrEngine? ocr) async {
+  if (ocr == null) {
+    throw StatementFormatException('This device cannot read photos of statements. Use a PDF or CSV.');
+  }
+  final gray = await decodePhoto(bytes);
+  // Photos have no page size; a 4000-pixel side at about 300 dpi is a page.
+  final lines = scannedLines(1, await ocr.read(gray), 1 / _scanScale);
+  if (lines.isEmpty) throw StatementFormatException('No text could be read from that photo');
+  return lines;
+}
+
+/// Words a scan was unsure of in rows that hold figures: the amounts and
+/// dates worth checking by eye. Engines that give no confidence (Windows)
+/// mark nothing; the balance check still applies.
+List<String> unsureLines(List<PdfLine> lines, {double below = 0.8}) => [
+  for (final l in lines)
+    if (l.scanned && l.words.any((w) => (w.confidence ?? 1) < below && w.text.contains(RegExp(r'\d'))))
+      'Page ${l.page}: "${l.text}"',
+];
 
 List<PdfWord> _words(PdfPageRawText raw, double pageHeight) {
   final words = <PdfWord>[];

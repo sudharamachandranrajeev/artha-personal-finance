@@ -108,4 +108,5 @@ Your ledger is separate, in `~/.local/share/dev.artha.artha`. Uninstalling is no
 | Package download fails | Update your distribution using its normal update process, then retry. The installer does not perform a full system upgrade. |
 | Checksum mismatch | Delete that download and try again. Do not bypass the check. |
 | Another installer is running | Wait for that installation or removal to finish, then retry. |
+| "Reading scans needs tesseract" | Install it: `sudo apt install tesseract-ocr` (Fedora: `sudo dnf install tesseract`, Arch: `sudo pacman -S tesseract tesseract-data-eng`), or run the installer again. |
 | Keyring is locked | Unlock the existing login keyring. Logging out and back in may start your configured secret service. |

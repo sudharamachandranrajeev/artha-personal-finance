@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.22
 
 - The Transactions list and each account's page scroll smoothly with thousands of entries: they
   now build only the days on screen. Keys typed in the search box no longer act as review shortcuts.

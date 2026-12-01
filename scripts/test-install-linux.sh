@@ -204,9 +204,9 @@ for distro in 'ID=ubuntu' 'ID=fedora' 'ID=arch'; do
   [[ $distro != ID=ubuntu ]] || export T64_AVAILABLE=1
   install_fixture
   case "$distro" in
-    ID=ubuntu) contains "$tmp/events" 'sudo apt-get install libgtk-3-0t64 libsecret-1-0 gnome-keyring'; unset T64_AVAILABLE ;;
-    ID=fedora) contains "$tmp/events" 'sudo dnf install gtk3 libsecret gnome-keyring' ;;
-    ID=arch) contains "$tmp/events" 'sudo pacman -S gtk3 libsecret gnome-keyring' ;;
+    ID=ubuntu) contains "$tmp/events" 'sudo apt-get install libgtk-3-0t64 libsecret-1-0 gnome-keyring tesseract-ocr tesseract-ocr-eng'; unset T64_AVAILABLE ;;
+    ID=fedora) contains "$tmp/events" 'sudo dnf install gtk3 libsecret gnome-keyring tesseract tesseract-langpack-eng' ;;
+    ID=arch) contains "$tmp/events" 'sudo pacman -S gtk3 libsecret gnome-keyring tesseract tesseract-data-eng' ;;
   esac
 done
 reset
@@ -217,7 +217,7 @@ printf 'omarchy %s\n' "$*" >>"$EVENTS"
 MOCK
 chmod +x "$mocks/omarchy"
 install_fixture
-contains "$tmp/events" 'omarchy pkg add libgtk-3-0 libsecret-1-0 gnome-keyring'
+contains "$tmp/events" 'omarchy pkg add libgtk-3-0 libsecret-1-0 gnome-keyring tesseract-ocr tesseract-ocr-eng'
 ok 'apt t64, Fedora, Arch and Omarchy dependency routes'
 
 # Local release bundles skip gh by default; --download bypasses the bundle.

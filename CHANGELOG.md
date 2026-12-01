@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Scanned statements and photos**: import a scanned PDF, or photos of a paper statement's pages.
+  Artha reads them on the device (Windows' built-in text recognition, ML Kit on Android,
+  tesseract on Linux) and imports a scan only when its printed balances add up. Rows it was unsure
+  of are listed to check against the paper. The Linux installer now offers tesseract.
 - **Drop statements on the window** (Windows, Linux) to import them, or **share them to Artha**
   from another app on Android (a banking app, Files, an e-mail attachment). Several PDFs at once
   import as one period, as with the picker.

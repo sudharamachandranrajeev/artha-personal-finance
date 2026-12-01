@@ -37,7 +37,7 @@ bank's own records too.
 - 🏦 **Every account in one view** – current accounts, savings, ISAs, cards, loans, pensions and
   crypto, each in its own currency.
 - 🧾 **Bank statements in, not typed in** – import PDF, CSV, Excel (.xlsx), LibreOffice (.ods),
-  OFX/QFX, QIF, ISO 20022 XML (camt.053) or MT940 files. Artha checks the rows against the
+  OFX/QFX, QIF, ISO 20022 XML (camt.053) or MT940 files, or a scan or photo of a paper statement. Artha checks the rows against the
   statement's own balances, spots duplicates and transfers, and stops to ask when anything is unclear.
 - 📈 **Investments made clear** – see what you own, what it cost, how far you are from your target
   mix, and where new money should go.
@@ -219,6 +219,13 @@ so your existing data stays recoverable.
 Any bank that lets you download a statement as PDF, CSV, Excel (.xlsx), OFX, QFX, QIF, ISO 20022
 XML (camt.053) or MT940. UK, Indian and European number styles are understood. For CSV and Excel
 files, check that the date and amount columns are read correctly in the preview before importing.
+
+Paper statements work too: import a **scanned PDF** or **photos of the pages** (choose all the
+photos of one statement together, in page order). Artha reads the text on your device and imports
+the scan only when the balances printed on it add up with the rows it read; rows it was unsure of
+are listed so you can check them against the paper. If a scan does not add up, scan it again flat
+and in good light, or use the bank's download. On Linux this needs tesseract, which the installer
+offers to add.
 
 Old-style Excel files (.xls) cannot be read directly: open them in Excel or LibreOffice and save as
 .xlsx first. Many banks' ".xls" downloads are really web pages, and those import directly.

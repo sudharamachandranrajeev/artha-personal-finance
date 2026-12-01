@@ -77,6 +77,13 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   /// The user confirmed a statement that prints no figures to check against.
   bool _confirmed = false;
 
+  /// The statement was read from a scan or photo; it imports only when the
+  /// balances printed on it agree with the rows read.
+  bool _scanned = false;
+
+  /// Rows text recognition was unsure of, to check by eye.
+  List<String> _unsure = const [];
+
   /// The user saw that balances differ and imports anyway.
   bool _acceptDiff = false;
   List<List<String>>? _csv;
@@ -120,7 +127,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
           ? null
           : const [
               'pdf', 'csv', 'tsv', 'txt', 'ofx', 'qfx', 'qif', 'xlsx', 'ods', 'xls', 'htm', 'html', //
-              'xml', 'sta', '940', 'mt940', 'zip',
+              'xml', 'sta', '940', 'mt940', 'zip', 'jpg', 'jpeg', 'png', 'webp', 'heic',
             ],
     );
     if (picked.isEmpty || !mounted) return;
@@ -167,17 +174,26 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     String extOf(String name) => name.contains('.') ? name.split('.').last.toLowerCase() : '';
     bool isPdf(IncomingFile x) =>
         extOf(x.name) == 'pdf' || (x.bytes.length > 4 && latin1.decode(x.bytes.sublist(0, 5)) == '%PDF-');
-    if (files.length > 1 && !files.every(isPdf)) {
+    bool isPhoto(IncomingFile x) => const {'jpg', 'jpeg', 'png', 'webp', 'heic'}.contains(extOf(x.name));
+    bool paged(IncomingFile x) => isPdf(x) || isPhoto(x);
+    if (files.length > 1 && !files.every(paged)) {
       return showError(
         context,
-        StatementFormatException('Select several PDF statements, or one CSV, OFX or QIF file'),
+        StatementFormatException(
+          'Select several PDF statements or photos of one statement\'s pages, or one CSV, OFX or QIF file',
+        ),
       );
     }
     final (:name, :bytes) = files.first;
     final ext = extOf(name);
-    if (isPdf(files.first)) {
+    if (paged(files.first)) {
       setState(() {
-        _fileName = files.length == 1 ? name : '${files.length} PDF statements';
+        final photos = files.where(isPhoto).length;
+        _fileName = files.length == 1
+            ? name
+            : photos == files.length
+            ? '$photos photos'
+            : '${files.length} PDF statements';
         _ext = 'pdf';
         _text = null;
         _csv = null;
@@ -188,13 +204,35 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         _recognised = null;
         _confirmed = false;
         _acceptDiff = false;
+        _scanned = false;
+        _unsure = const [];
         _busy = true;
       });
       await guarded(context, () async {
+        final ocr = platformOcr();
+        // Photos are the pages of one statement, in the order chosen; each
+        // PDF is a statement of its own.
+        final photoLines = <PdfLine>[];
+        for (final (i, f) in files.where(isPhoto).indexed) {
+          for (final l in await readPhotoLines(f.bytes, ocr)) {
+            photoLines.add(PdfLine(i + 1, l.words, scanned: true));
+          }
+        }
+        final sources = <({String name, Uint8List? data, List<PdfLine>? lines})>[
+          if (photoLines.isNotEmpty) (name: name, data: null, lines: photoLines),
+          for (final f in files.where(isPdf)) (name: f.name, data: f.bytes, lines: null),
+        ];
         final parsed = <ParsedStatement>[];
-        for (final (name: fileName, bytes: data) in files) {
+        final unsure = <String>[];
+        for (final (name: fileName, :data, :lines) in sources) {
           try {
-            final pdfLines = await readPdfLines(data);
+            final pdfLines = lines ?? await readPdfLines(data!, ocr: ocr);
+            if (pdfLines.any((l) => l.scanned)) {
+              _scanned = true;
+              unsure.addAll([
+                for (final u in unsureLines(pdfLines)) sources.length > 1 ? '$fileName, $u' : u,
+              ]);
+            }
             ParsedStatement st;
             try {
               st = await pdfInBackground(pdfLines);
@@ -210,7 +248,10 @@ class _ImportPageState extends ConsumerState<ImportPage> {
           }
         }
         final st = mergeStatements(parsed);
-        setState(() => _pdf = st);
+        setState(() {
+          _pdf = st;
+          _unsure = unsure;
+        });
         await _planPdf(recognise: true);
       });
       if (mounted) setState(() => _busy = false);
@@ -795,7 +836,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     // unreadable row, mixed currencies, an unanswered date question).
     final blocked =
         p.statement.problems.isNotEmpty ||
-        (isPdf && !p.statement.verified && !_confirmed) ||
+        (isPdf && !p.statement.verified && (_scanned || !_confirmed)) ||
         (p.conflicts.isNotEmpty && !_acceptDiff);
     final canImport = !_busy && !blocked && !(toCreate == 0 && p.openingBalance == null);
     final importLabel = p.createsAccount ? 'Create account and import $toCreate' : 'Import $toCreate';
@@ -1069,16 +1110,32 @@ class _ImportPageState extends ConsumerState<ImportPage> {
       children: [
         for (final c in st.checks) StatusLabel(Status.good, c),
         for (final pr in st.problems) StatusLabel(Status.critical, pr),
+        if (_scanned && _unsure.isNotEmpty) ...[
+          const StatusLabel(Status.warning, 'Read from a scan: check these rows against the paper'),
+          for (final u in _unsure.take(20)) Text(u, style: const TextStyle(fontSize: 12)),
+          if (_unsure.length > 20)
+            Text('and ${_unsure.length - 20} more', style: const TextStyle(fontSize: 12)),
+        ],
         if (st.problems.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              isPdf
+              isPdf && _scanned
+                  ? 'Text recognition read figures from this scan that do not add up, so Artha will not '
+                        'import it. Scan it again flat and in good light, or use the bank\'s PDF, CSV or '
+                        'OFX download instead.'
+                  : isPdf
                   ? 'Artha read rows that do not add up to the statement\'s own figures, so it will not '
                         'import them. Use the bank\'s CSV or OFX download for this account instead.'
                   : 'Nothing is imported until this is sorted out. Check the file, or download it again '
                         'from the bank.',
             ),
+          )
+        else if (isPdf && st.checks.isEmpty && _scanned)
+          const Text(
+            'This was read from a scan or photo, and it prints no balances to check the rows against. '
+            'Text recognition can misread a figure, so Artha imports a scan only when its balances agree. '
+            'Use the bank\'s PDF, CSV or OFX download for this account instead.',
           )
         else if (isPdf && st.checks.isEmpty)
           CheckboxListTile(

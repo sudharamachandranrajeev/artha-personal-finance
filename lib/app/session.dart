@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:brahma_core/brahma_core.dart';
 
 import '../db/database.dart';
 import '../modules/finance/domain/ledger.dart';
+import '../modules/finance/domain/receipts.dart';
 
 /// Artha in Brahma's terms: the app's id, name and Android package.
 const arthaIdentity = AppIdentity(
@@ -14,9 +17,13 @@ const arthaIdentity = AppIdentity(
 /// Everything a running app needs: keys, the encrypted database and the
 /// services on top of it. Opened once at start-up.
 class AppSession extends CoreSession {
-  AppSession(super.keys, super.store, this.ledger, {super.deviceName});
+  AppSession(super.keys, super.store, this.ledger, {super.deviceName, Directory? receiptsDir})
+    : receipts = ReceiptStore(store, keys, deviceName: deviceName, dir: receiptsDir);
 
   final Ledger ledger;
+
+  /// Receipt files, kept on this device only.
+  final ReceiptStore receipts;
 
   @override
   AppDatabase get db => store.db as AppDatabase;

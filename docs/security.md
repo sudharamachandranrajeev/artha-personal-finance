@@ -26,6 +26,14 @@ get scrambled bytes.
   Windows Credential Manager (DPAPI), or libsecret on Linux. It is never written to disk by
   Artha.
 - An optional app lock PIN is hashed with Argon2id and a random salt.
+- Receipts (photos and PDFs attached to a transaction) are stored as separate files, encrypted
+  with XChaCha20-Poly1305 under a key derived (HKDF-SHA256) from the database key. The receipt's
+  id is bound in as associated data, and a SHA-256 of the original is checked on opening, so a
+  swapped or damaged file is refused. They are decrypted in memory to show them, never written
+  out in clear.
+- Receipt files never sync and never leave the device that added them. Only a small record syncs
+  (end-to-end encrypted like every other row): which device holds it, its name, size and type.
+  Other devices show "Saved on <device>" instead of opening it.
 
 ## Sync
 

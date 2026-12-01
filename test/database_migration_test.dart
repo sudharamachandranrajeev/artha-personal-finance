@@ -14,7 +14,7 @@ Future<Map<String, String>> indexes(dynamic db) async {
 }
 
 void main() {
-  test('version 4 to 5: covering indexes added, sync cursors kept', () async {
+  test('version 4 upgrade: covering indexes and the receipts table added', () async {
     final file = File('${(await Directory.systemTemp.createTemp('artha')).path}/t.db');
     // A fresh database, turned back into a version 4 one with the old indexes.
     var db = await openTestDatabase(file: file);
@@ -23,7 +23,7 @@ void main() {
     await db.customStatement('DROP INDEX entries_live');
     await db.customStatement('CREATE INDEX postings_account ON postings (account_id)');
     await db.customStatement('CREATE INDEX postings_entry ON postings (entry_id)');
-    await db.customStatement("INSERT INTO sync_cursors (device_id, seq) VALUES ('other-device', 42)");
+    await db.customStatement('DROP TABLE receipts');
     await db.customStatement('PRAGMA user_version = 4');
     await db.close();
 
@@ -33,10 +33,22 @@ void main() {
     expect(ix['postings_account'], contains('account_id, entry_id, amount, value'));
     expect(ix['postings_entry'], contains('entry_id, account_id, amount, value'));
     expect(ix['entries_live'], contains('id, deleted, date, currency'));
-    final seq = await db
-        .customSelect("SELECT seq FROM sync_cursors WHERE device_id = 'other-device'")
-        .getSingle();
-    expect(seq.read<int>('seq'), 42, reason: 'an index-only upgrade must not restart sync from scratch');
+    expect(ix['receipts_entry'], contains('entry_id'));
+  });
+
+  test('version 5 to 6: receipts table added, sync pulled again for it', () async {
+    final file = File('${(await Directory.systemTemp.createTemp('artha')).path}/t.db');
+    var db = await openTestDatabase(file: file);
+    await db.customStatement('DROP TABLE receipts');
+    await db.customStatement("INSERT INTO sync_cursors (device_id, seq) VALUES ('other-device', 42)");
+    await db.customStatement('PRAGMA user_version = 5');
+    await db.close();
+
+    db = await openTestDatabase(file: file);
+    addTearDown(db.close);
+    expect((await indexes(db))['receipts_entry'], contains('entry_id'));
+    final cursors = await db.customSelect('SELECT seq FROM sync_cursors').get();
+    expect(cursors, isEmpty, reason: 'receipts other devices sent before the upgrade must come again');
   });
 
   test('a new database has the covering indexes', () async {

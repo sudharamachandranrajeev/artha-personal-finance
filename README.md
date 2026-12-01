@@ -53,6 +53,8 @@ bank's own records too.
   categories and rules, read odd CSV files, or fill a new transaction from a sentence such as
   "paid £42.50 at Tesco from Monzo yesterday". AI only suggests: you approve every change, and you
   can undo it.
+- 📎 **Receipts on transactions** – attach a photo or PDF of a receipt. It stays encrypted on the
+  device you added it on; your other devices show which device has it.
 - 📊 **Proper reports** – balance sheet, income statement and trial balance.
 - 🔒 **Private by design** – data is encrypted on the device. Sync is optional, and the server
   only ever holds scrambled data.

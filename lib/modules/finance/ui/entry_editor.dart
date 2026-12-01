@@ -11,6 +11,7 @@ import '../ai/draft_entry.dart';
 import '../domain/accounting.dart';
 import '../domain/ledger.dart';
 import 'common.dart';
+import 'receipts_section.dart';
 
 enum TxKind {
   spend('Spending', Icons.north_east),
@@ -241,6 +242,8 @@ class _EntryEditorPageState extends ConsumerState<EntryEditorPage> {
           ),
         ),
         if (v.entry.memo.isNotEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(v.entry.memo)),
+        const SizedBox(height: 4),
+        ReceiptsSection(v.entry.id),
         const Padding(
           padding: EdgeInsets.all(16),
           child: Text(
@@ -393,6 +396,7 @@ class _EntryEditorPageState extends ConsumerState<EntryEditorPage> {
             decoration: const InputDecoration(labelText: 'Note'),
           ),
           if (_kind == TxKind.sell) _sellPreview(accounts, commodities, cur),
+          if (_existing case final v?) ...[const SizedBox(height: 16), ReceiptsSection(v.entry.id)],
         ],
       ),
     );

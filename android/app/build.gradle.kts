@@ -8,7 +8,10 @@ plugins {
 
 android {
     namespace = "dev.artha.artha"
-    compileSdk = flutter.compileSdkVersion
+    // receive_sharing_intent ("Share to Artha") is built against Android 17's
+    // SDK. Only the build SDK moves; minSdk, and so the phones Artha runs on,
+    // stay the same.
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

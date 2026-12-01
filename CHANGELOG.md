@@ -6,6 +6,9 @@
   Artha reads them on the device (Windows' built-in text recognition, ML Kit on Android,
   tesseract on Linux) and imports a scan only when its printed balances add up. Rows it was unsure
   of are listed to check against the paper. The Linux installer now offers tesseract.
+- Scans: a figure that text recognition splits at its commas ("1" "4," "785.28") is joined back
+  and listed to check. New round-trip proof: random multi-page PDF statements read back exactly,
+  and their scans are exact whenever they pass the balance check.
 - **Drop statements on the window** (Windows, Linux) to import them, or **share them to Artha**
   from another app on Android (a banking app, Files, an e-mail attachment). Several PDFs at once
   import as one period, as with the picker.

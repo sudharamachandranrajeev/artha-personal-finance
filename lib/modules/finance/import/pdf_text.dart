@@ -130,12 +130,51 @@ final _poundAlone = RegExp(r'^[Ef£][l1I|]?$');
 /// read as digits: "1,2O4.5O", ",OOO.OO", "El2.50".
 final _amountish = RegExp(r'^[Ef£]?-?[0-9OolI|]*([,.][0-9OolI|]+)*[.,][0-9Oo]{2}$');
 
+/// The leading thousands of a figure that recognition split off at its
+/// comma ("25," "165.34" or "1" ",887.74"), sometimes losing it ("21" "779.04").
+final _groupHead = RegExp(r'^[0-9]{1,3},?$');
+final _groupTail = RegExp(r'^,?[0-9]{1,3}(,[0-9]{3})*\.[0-9]{2}$');
+
+/// "14785.28" -> "14,785.28".
+String _grouped(String plain) {
+  final dot = plain.indexOf('.');
+  final whole = plain.substring(0, dot);
+  final b = StringBuffer();
+  for (var i = 0; i < whole.length; i++) {
+    if (i > 0 && (whole.length - i) % 3 == 0) b.write(',');
+    b.write(whole[i]);
+  }
+  return '$b${plain.substring(dot)}';
+}
+
 /// Puts right what text recognition commonly gets wrong in figures: O for
 /// 0, l or I for 1, and a pound sign read as E or f. The sign is dropped
 /// rather than guessed (E is also how a euro sign misreads); the statement's
 /// currency comes from elsewhere on it. Words that are not figure-shaped
 /// (Oct, Ltd, I) are left alone. Any slip still meets the balance check.
-List<PdfWord> fixScannedFigures(List<PdfWord> words) {
+List<PdfWord> fixScannedFigures(List<PdfWord> scanned) {
+  // "1" "4," "785.28": a grouped figure split at its commas, in as many
+  // pieces as it has groups. Join the pieces back to front, stepping back
+  // after each join. Columns sit far apart, so only a gap narrower than the
+  // text joins two words.
+  final words = [...scanned];
+  for (var i = 0; i + 1 < words.length;) {
+    final w = words[i], after = words[i + 1];
+    if (_groupHead.hasMatch(w.text) && _groupTail.hasMatch(after.text) && after.left - w.right < w.height) {
+      words[i] = PdfWord(
+        _grouped('${w.text}${after.text}'.replaceAll(',', '')),
+        w.left,
+        after.right,
+        w.top < after.top ? w.top : after.top,
+        w.bottom > after.bottom ? w.bottom : after.bottom,
+        confidence: 0,
+      );
+      words.removeAt(i + 1);
+      if (i > 0) i--;
+    } else {
+      i++;
+    }
+  }
   final out = <PdfWord>[];
   for (var i = 0; i < words.length; i++) {
     var w = words[i];

@@ -101,6 +101,17 @@ void main() {
       reason: 'a fixed figure is listed to check',
     );
     expect(fixScannedFigures([w('957.50', 0)]).single.confidence, 0.9);
+    // A grouped figure split at its commas, in two or three pieces.
+    expect(fix([w('25,', 0), w('165.34', 14)]), '25,165.34');
+    expect(fix([w('1', 0), w(',887.74', 6)]), '1,887.74');
+    expect(fix([w('21', 0), w('779.04', 12)]), '21,779.04');
+    expect(fix([w('1', 0), w('4,', 6), w('785.28', 20)]), '14,785.28');
+    expect(fix([w('1', 0), w('2,', 6), w('345,', 20), w('678.90', 40)]), '12,345,678.90');
+    expect(fixScannedFigures([w('25,', 0), w('165.34', 14)]).single.confidence, 0, reason: 'listed to check');
+    // Words a column apart are separate: a description ending in a number
+    // and a figure, or a figure and the balance.
+    expect(fix([w('TAX', 0), w('1', 40), w('785.28', 300)]), 'TAX 1 785.28');
+    expect(fix([w('71.43', 0), w('785.28', 200)]), '71.43 785.28');
   });
 
   test('scanned words are scaled to page points and grouped into lines', () {

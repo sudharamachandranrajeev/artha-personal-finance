@@ -15,6 +15,7 @@ dependencies:
       url: https://github.com/sudharamachandranrajeev/brahma-life-suite.git
       path: core
   cryptography: ^2.9.0
+  desktop_drop: ^0.8.0
   drift: ^2.35.2
   drift_flutter: ^0.3.1
   file_picker: ^13.1.0
@@ -30,6 +31,7 @@ dependencies:
   pdfrx: 2.6.5
   pocketbase: ^0.25.2
   qr: ^4.0.0
+  receive_sharing_intent: ^1.9.0
   sqlite3: ^3.7.1
   url_launcher: ^6.3.3
   uuid: ^4.6.0

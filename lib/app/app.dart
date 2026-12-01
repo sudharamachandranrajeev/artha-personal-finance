@@ -2,6 +2,7 @@ import 'package:brahma_core/brahma_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../modules/finance/ui/share_intake.dart';
 import '../ui/theme.dart';
 import 'appearance.dart';
 import 'modules.dart';
@@ -35,12 +36,13 @@ ThemeData arthaTheme(WidgetRef ref, Brightness brightness) =>
 /// The daily exchange-rate refresh.
 void startRateRefresh(WidgetRef ref) => Future.microtask(() => ref.read(fxAutoProvider.future)).ignore();
 
-/// Opens the links the platform hands over (a scanned pairing code).
+/// Opens the links the platform hands over (a scanned pairing code) and
+/// statements shared from other apps.
 class _Root extends StatelessWidget {
   const _Root();
 
   @override
-  Widget build(BuildContext context) => const LinkHandler(child: ArthaHome());
+  Widget build(BuildContext context) => const LinkHandler(child: ShareHandler(child: ArthaHome()));
 }
 
 /// Onboarding until a base currency exists, then the app. [onHome] leads

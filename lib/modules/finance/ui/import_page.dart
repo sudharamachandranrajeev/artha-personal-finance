@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:brahma_core/brahma_core.dart';
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -32,8 +33,28 @@ import 'rules_page.dart';
 /// Larger files are almost certainly not a bank statement.
 const _maxBytes = 20 * 1024 * 1024;
 
+/// A statement file handed in from outside the picker: dropped on the
+/// window, shared from another app, or downloaded from Paperless.
+typedef IncomingFile = ({String name, Uint8List bytes});
+
+/// Reads files from disk for import, refusing any over the size limit.
+Future<List<IncomingFile>> readIncoming(Iterable<({String name, String path})> files) async {
+  final out = <IncomingFile>[];
+  for (final f in files) {
+    final file = File(f.path);
+    if (await file.length() > _maxBytes) {
+      throw StatementFormatException('${f.name} is over 20 MB; it is not a statement');
+    }
+    out.add((name: f.name, bytes: await file.readAsBytes()));
+  }
+  return out;
+}
+
 class ImportPage extends ConsumerStatefulWidget {
-  const ImportPage({super.key});
+  const ImportPage({super.key, this.incoming});
+
+  /// Files to read straight away (shared or dropped).
+  final List<IncomingFile>? incoming;
 
   @override
   ConsumerState<ImportPage> createState() => _ImportPageState();
@@ -66,6 +87,29 @@ class _ImportPageState extends ConsumerState<ImportPage> {
 
   String get _prefKey => 'import.csv.$_accountId';
 
+  /// A file is being dragged over the window.
+  bool _dragging = false;
+
+  static final _desktop = Platform.isWindows || Platform.isLinux || Platform.isMacOS;
+
+  @override
+  void initState() {
+    super.initState();
+    final incoming = widget.incoming;
+    if (incoming != null) WidgetsBinding.instance.addPostFrameCallback((_) => _load(incoming));
+  }
+
+  Future<void> _dropped(DropDoneDetails d) async {
+    setState(() => _dragging = false);
+    if (_busy || d.files.isEmpty) return;
+    List<IncomingFile>? files;
+    await guarded(
+      context,
+      () async => files = await readIncoming([for (final f in d.files) (name: f.name, path: f.path)]),
+    );
+    if (files != null && mounted) await _load(files!);
+  }
+
   Future<void> _pick() async {
     final picked = await FilePicker.pickFiles(
       dialogTitle: 'Choose statements (select several PDFs to import a whole period)',
@@ -80,7 +124,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
             ],
     );
     if (picked.isEmpty || !mounted) return;
-    final files = <({String name, Uint8List bytes})>[];
+    final files = <IncomingFile>[];
     for (final f in picked) {
       final size = await f.length();
       final bytes = size != null && size > _maxBytes ? null : await f.readAsBytes();
@@ -118,10 +162,10 @@ class _ImportPageState extends ConsumerState<ImportPage> {
   }
 
   /// Reads statement files, whichever way they arrived.
-  Future<void> _load(List<({String name, Uint8List bytes})> files) async {
+  Future<void> _load(List<IncomingFile> files) async {
     if (files.isEmpty || !mounted) return;
     String extOf(String name) => name.contains('.') ? name.split('.').last.toLowerCase() : '';
-    bool isPdf(({String name, Uint8List bytes}) x) =>
+    bool isPdf(IncomingFile x) =>
         extOf(x.name) == 'pdf' || (x.bytes.length > 4 && latin1.decode(x.bytes.sublist(0, 5)) == '%PDF-');
     if (files.length > 1 && !files.every(isPdf)) {
       return showError(
@@ -470,7 +514,7 @@ class _ImportPageState extends ConsumerState<ImportPage> {
     final targets = list
         .where((a) => a.isReal && !a.closed && (commodities[a.commodityId]?.isCurrency ?? true))
         .toList();
-    return PageScaffold(
+    final page = PageScaffold(
       title: 'Import statement',
       banner: 'page.import',
       actions: [
@@ -532,7 +576,8 @@ class _ImportPageState extends ConsumerState<ImportPage> {
               ),
               const SizedBox(height: 8),
               Text(
-                _fileName ?? 'PDF, CSV, Excel, OFX, QIF, camt.053 or MT940',
+                _fileName ??
+                    'PDF, CSV, Excel, OFX, QIF, camt.053 or MT940${_desktop ? ' · or drop files on this window' : ''}',
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
@@ -555,6 +600,40 @@ class _ImportPageState extends ConsumerState<ImportPage> {
         if (_plan != null && _result == null) _reviewCard(list),
         if (_result != null) _resultCard(),
       ],
+    );
+    if (!_desktop) return page;
+    return DropTarget(
+      onDragEntered: (_) => setState(() => _dragging = true),
+      onDragExited: (_) => setState(() => _dragging = false),
+      onDragDone: _dropped,
+      child: Stack(
+        children: [
+          page,
+          if (_dragging)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ColoredBox(
+                  color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+                  child: Center(
+                    child: Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.file_download_outlined, size: 32),
+                            const SizedBox(width: 12),
+                            Text('Drop statements to import', style: Theme.of(context).textTheme.titleMedium),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 

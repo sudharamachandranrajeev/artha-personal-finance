@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Drop statements on the window** (Windows, Linux) to import them, or **share them to Artha**
+  from another app on Android (a banking app, Files, an e-mail attachment). Several PDFs at once
+  import as one period, as with the picker.
+
 ## 0.2.0-beta.22
 
 - The Transactions list and each account's page scroll smoothly with thousands of entries: they

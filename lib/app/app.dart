@@ -33,8 +33,12 @@ class ArthaApp extends ConsumerWidget {
 ThemeData arthaTheme(WidgetRef ref, Brightness brightness) =>
     buildArthaTheme(paletteOf(ref.watch(appearanceProvider).value ?? Appearance.fallback), brightness);
 
-/// The daily exchange-rate refresh.
-void startRateRefresh(WidgetRef ref) => Future.microtask(() => ref.read(fxAutoProvider.future)).ignore();
+/// Start-up chores: the daily exchange-rate refresh, and clearing receipt
+/// files whose receipt or entry was deleted (here or on another device).
+void startRateRefresh(WidgetRef ref) {
+  Future.microtask(() => ref.read(fxAutoProvider.future)).ignore();
+  Future.microtask(() => ref.read(sessionProvider).receipts.sweep()).ignore();
+}
 
 /// Opens the links the platform hands over (a scanned pairing code) and
 /// statements shared from other apps.

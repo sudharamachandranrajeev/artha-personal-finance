@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:artha/app/app.dart';
 import 'package:artha/app/providers.dart';
 import 'package:artha/app/session.dart';
@@ -23,7 +25,15 @@ class AppHarness {
     await tester.runAsync(() async {
       final db = await openTestDatabase();
       final store = await Store.open(db);
-      session = AppSession(KeyVault(MemorySecretStore(), arthaIdentity), store, Ledger(store));
+      // Receipt files go to a throwaway folder, never the real app's.
+      final receipts = await Directory.systemTemp.createTemp('artha-receipts');
+      addTearDown(() => receipts.delete(recursive: true));
+      session = AppSession(
+        KeyVault(MemorySecretStore(), arthaIdentity),
+        store,
+        Ledger(store),
+        receiptsDir: receipts,
+      );
       // Past the first-run choice between this device only and sync.
       await session.db.setLocalSetting('onboarding.sync', 'done');
       // No network in tests.

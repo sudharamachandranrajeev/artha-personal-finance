@@ -5,6 +5,10 @@
 - **Drop statements on the window** (Windows, Linux) to import them, or **share them to Artha**
   from another app on Android (a banking app, Files, an e-mail attachment). Several PDFs at once
   import as one period, as with the picker.
+- **Receipts on transactions**: open a transaction and choose **Attach receipt** to add a photo
+  or PDF. The file stays on that device, encrypted like the books, and never syncs. Your other
+  devices list it with "Saved on <device name>" so you know where to look. Removing a receipt or
+  its transaction deletes the file.
 
 ## 0.2.0-beta.22
 

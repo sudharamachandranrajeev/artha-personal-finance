@@ -32,7 +32,6 @@ dependencies:
   pdfrx: 2.6.5
   pocketbase: ^0.25.2
   qr: ^4.0.0
-  receive_sharing_intent: ^1.9.0
   sqlite3: ^3.7.1
   url_launcher: ^6.3.3
   uuid: ^4.6.0

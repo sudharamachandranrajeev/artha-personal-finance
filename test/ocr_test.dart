@@ -104,6 +104,7 @@ void main() {
     // A grouped figure split at its commas, in two or three pieces.
     expect(fix([w('25,', 0), w('165.34', 14)]), '25,165.34');
     expect(fix([w('1', 0), w(',887.74', 6)]), '1,887.74');
+    expect(fix([w('1', 0), w(',OOO.OO', 6)]), '1,000.00');
     expect(fix([w('21', 0), w('779.04', 12)]), '21,779.04');
     expect(fix([w('1', 0), w('4,', 6), w('785.28', 20)]), '14,785.28');
     expect(fix([w('1', 0), w('2,', 6), w('345,', 20), w('678.90', 40)]), '12,345,678.90');
@@ -111,6 +112,7 @@ void main() {
     // Words a column apart are separate: a description ending in a number
     // and a figure, or a figure and the balance.
     expect(fix([w('TAX', 0), w('1', 40), w('785.28', 300)]), 'TAX 1 785.28');
+    expect(fix([w('12', 0), w('5.00', 6)]), '12 5.00', reason: 'not a split group');
     expect(fix([w('71.43', 0), w('785.28', 200)]), '71.43 785.28');
   });
 
@@ -127,6 +129,53 @@ void main() {
     expect(unsureLines(lines), isEmpty, reason: '"Oct" has no figures');
     final shaky = scannedLines(1, [PdfWord('9S7.50', 2200, 2310, 866, 900, confidence: 0.5)], 72 / 300);
     expect(unsureLines(shaky), ['Page 1: "9S7.50"']);
+  });
+
+  test('rows no printed figure pins down are named, in any PDF', () async {
+    final page = statement().single;
+    Future<ParsedStatement> without(bool Function(PdfText) drop) async => parsePdfStatement(
+      await readPdfLines(
+        buildPdf([
+          [...page]..removeWhere(drop),
+        ]),
+      ),
+    );
+    bool totals(PdfText t) => t.y == 126 || t.y == 140;
+    bool end(PdfText t) => t.y == 154;
+    // Opening printed, a balance on every row: all pinned without totals or closing.
+    final balanced = await without((t) => totals(t) || end(t));
+    expect((balanced.uncheckedRows, balanced.verified), (0, true));
+    // The last row has no balance and nothing closes the statement: it is unchecked.
+    final tail = await without((t) => totals(t) || end(t) || (t.y == 244 && t.x > 500));
+    expect((tail.uncheckedRows, tail.verified), (1, false));
+    // No balance column, only money-in totalled: every row is unchecked.
+    final oneTotal = await without((t) => t.y == 140 || end(t) || t.y == 112 || (t.y >= 190 && t.x > 500));
+    expect((oneTotal.uncheckedRows, oneTotal.verified), (3, false));
+  });
+
+  test('a scan must print an opening and a closing balance to import', () async {
+    List<PdfLine> asScan(List<PdfLine> ls) => [for (final l in ls) PdfLine(l.page, l.words, scanned: true)];
+    final page = statement().single;
+    final full = parsePdfStatement(asScan(await readPdfLines(buildPdf([page]))));
+    expect(full.verified, isTrue);
+    // Without "Start balance", the opening would be worked back from the
+    // first balance line, so a misread first row would still "agree".
+    final noStart = [...page]..removeWhere((t) => t.y == 112);
+    final st = parsePdfStatement(asScan(await readPdfLines(buildPdf([noStart]))));
+    expect(st.problems, contains(startsWith('No opening balance could be read')));
+    expect(st.verified, isFalse);
+    // As a text PDF the money-in and money-out totals still check every row.
+    expect(parsePdfStatement(await readPdfLines(buildPdf([noStart]))).verified, isTrue);
+    // Without them only a worked-back opening "checks" the first row, so the
+    // user confirms it.
+    final bare = [...noStart]..removeWhere((t) => t.y == 126 || t.y == 140);
+    final text = parsePdfStatement(await readPdfLines(buildPdf([bare])));
+    expect(text.problems, isEmpty);
+    expect((text.uncheckedRows, text.verified), (1, false));
+    // A scan must also print its closing balance.
+    final noEnd = [...page]..removeWhere((t) => t.y == 154);
+    final scanNoEnd = parsePdfStatement(asScan(await readPdfLines(buildPdf([noEnd]))));
+    expect(scanNoEnd.problems, contains(startsWith('No closing balance could be read')));
   });
 
   Future<(ParsedStatement, ParsedStatement)> scanAndRead({required bool pound}) async {

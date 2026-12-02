@@ -1137,14 +1137,24 @@ class _ImportPageState extends ConsumerState<ImportPage> {
             'Text recognition can misread a figure, so Artha imports a scan only when its balances agree. '
             'Use the bank\'s PDF, CSV or OFX download for this account instead.',
           )
-        else if (isPdf && st.checks.isEmpty)
+        else if (isPdf && _scanned && !st.verified && st.problems.isEmpty)
+          const Text(
+            'Some rows of this scan come before any balance it prints, so nothing checks them. '
+            'Text recognition can misread a figure, so Artha will not import it. '
+            'Use the bank\'s PDF, CSV or OFX download for this account instead.',
+          )
+        else if (isPdf && !st.verified && st.problems.isEmpty)
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,
             value: _confirmed,
             onChanged: (v) => setState(() => _confirmed = v!),
-            title: const Text(
-              'This statement prints no balances to check against. I have compared the rows.',
+            title: Text(
+              st.checks.isEmpty
+                  ? 'This statement prints no balances to check against. I have compared the rows.'
+                  : '${st.uncheckedRows == 1 ? '1 row is' : '${st.uncheckedRows} rows are'} not covered by any '
+                        'balance or total the statement prints. I have compared '
+                        '${st.uncheckedRows == 1 ? 'it' : 'them'} with the statement.',
             ),
           ),
       ],

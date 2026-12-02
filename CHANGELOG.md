@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Security**: "Share to Artha" is now handled by Artha's own Android code. Shared files are read
+  into memory only, and a sending app can no longer use a crafted file name to overwrite Artha's
+  files (the "Dirty Stream" flaw in the sharing plugin, which is removed). Found in review before
+  release; no released version had it.
+- **Security**: a scan must print an opening and a closing balance to import, so a misread first
+  row cannot shift a worked-out opening balance and still pass. Giant PDF pages are read at a
+  capped size, scans over 40 pages are refused, and tesseract runs from the system install first.
+- Any PDF: rows no printed balance or total checks (before the first balance when no opening is
+  printed, or after the last one when no closing is) are now named as unchecked, and you confirm
+  them before importing. Several statements imported together count
+  as checked only when each one is.
+- Receipts: a deleted transaction's receipt file is kept 30 days, so Undo or a newer edit from
+  another device brings it back intact. Receipt records from sync can only name files inside the
+  receipts folder.
 - **Scanned statements and photos**: import a scanned PDF, or photos of a paper statement's pages.
   Artha reads them on the device (Windows' built-in text recognition, ML Kit on Android,
   tesseract on Linux) and imports a scan only when its printed balances add up. Rows it was unsure

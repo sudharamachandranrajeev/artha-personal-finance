@@ -2,6 +2,7 @@
 /// these words and lines so it stays independent of the PDF library.
 library;
 
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:pdfrx/pdfrx.dart';
@@ -45,6 +46,10 @@ const maxPdfPages = 200;
 /// (about 300 dpi), which text recognition reads best.
 const _scanScale = 300 / 72;
 
+/// Reading a scanned page takes about a second; a scan longer than this is
+/// not one statement.
+const maxScanPages = 40;
+
 /// Reads every page's text as lines, top to bottom. Pages that are only a
 /// picture (a scan) are read with [ocr] when there is one.
 Future<List<PdfLine>> readPdfLines(Uint8List bytes, {OcrEngine? ocr}) async {
@@ -62,12 +67,18 @@ Future<List<PdfLine>> readPdfLines(Uint8List bytes, {OcrEngine? ocr}) async {
       throw StatementFormatException('That PDF has over $maxPdfPages pages; it is not a statement');
     }
     final lines = <PdfLine>[];
+    var scanned = 0;
     for (final page in doc.pages) {
       final raw = await page.loadText();
       final words = raw == null ? const <PdfWord>[] : _words(raw, page.height);
       if (words.isNotEmpty) {
         lines.addAll(_lines(page.pageNumber, words));
       } else if (ocr != null) {
+        if (++scanned > maxScanPages) {
+          throw StatementFormatException(
+            'That scan has over $maxScanPages pages; import one statement at a time',
+          );
+        }
         lines.addAll(await _scanPage(page, ocr));
       }
     }
@@ -86,9 +97,12 @@ Future<List<PdfLine>> readPdfLines(Uint8List bytes, {OcrEngine? ocr}) async {
   }
 }
 
-/// Renders a page in gray and reads it, in page points like real text.
+/// Renders a page in gray and reads it, in page points like real text. A
+/// page is drawn at 300 dpi, or smaller if that would pass [maxOcrSide]: a
+/// PDF can declare a page metres wide, which must not exhaust memory.
 Future<List<PdfLine>> _scanPage(PdfPage page, OcrEngine ocr) async {
-  final w = (page.width * _scanScale).round(), h = (page.height * _scanScale).round();
+  final scale = min(_scanScale, maxOcrSide / max(page.width, page.height));
+  final w = max(1, (page.width * scale).round()), h = max(1, (page.height * scale).round());
   final image = await page.render(
     fullWidth: w.toDouble(),
     fullHeight: h.toDouble(),
@@ -103,7 +117,7 @@ Future<List<PdfLine>> _scanPage(PdfPage page, OcrEngine ocr) async {
     image.dispose();
   }
   final words = await ocr.read(gray);
-  return scannedLines(page.pageNumber, words, 1 / _scanScale);
+  return scannedLines(page.pageNumber, words, 1 / scale);
 }
 
 /// Lines from recognised words, scaled from pixels to the page's units,
@@ -132,8 +146,10 @@ final _amountish = RegExp(r'^[Ef£]?-?[0-9OolI|]*([,.][0-9OolI|]+)*[.,][0-9Oo]{2
 
 /// The leading thousands of a figure that recognition split off at its
 /// comma ("25," "165.34" or "1" ",887.74"), sometimes losing it ("21" "779.04").
+/// The tail must be a whole group ("165.34") or grouped itself ("4,785.28"):
+/// "12" next to "5.00" stays two words.
 final _groupHead = RegExp(r'^[0-9]{1,3},?$');
-final _groupTail = RegExp(r'^,?[0-9]{1,3}(,[0-9]{3})*\.[0-9]{2}$');
+final _groupTail = RegExp(r'^(,?[0-9]{3}|[0-9]{1,3}(,[0-9]{3})+)\.[0-9]{2}$');
 
 /// "14785.28" -> "14,785.28".
 String _grouped(String plain) {
@@ -152,29 +168,7 @@ String _grouped(String plain) {
 /// rather than guessed (E is also how a euro sign misreads); the statement's
 /// currency comes from elsewhere on it. Words that are not figure-shaped
 /// (Oct, Ltd, I) are left alone. Any slip still meets the balance check.
-List<PdfWord> fixScannedFigures(List<PdfWord> scanned) {
-  // "1" "4," "785.28": a grouped figure split at its commas, in as many
-  // pieces as it has groups. Join the pieces back to front, stepping back
-  // after each join. Columns sit far apart, so only a gap narrower than the
-  // text joins two words.
-  final words = [...scanned];
-  for (var i = 0; i + 1 < words.length;) {
-    final w = words[i], after = words[i + 1];
-    if (_groupHead.hasMatch(w.text) && _groupTail.hasMatch(after.text) && after.left - w.right < w.height) {
-      words[i] = PdfWord(
-        _grouped('${w.text}${after.text}'.replaceAll(',', '')),
-        w.left,
-        after.right,
-        w.top < after.top ? w.top : after.top,
-        w.bottom > after.bottom ? w.bottom : after.bottom,
-        confidence: 0,
-      );
-      words.removeAt(i + 1);
-      if (i > 0) i--;
-    } else {
-      i++;
-    }
-  }
+List<PdfWord> fixScannedFigures(List<PdfWord> words) {
   final out = <PdfWord>[];
   for (var i = 0; i < words.length; i++) {
     var w = words[i];
@@ -204,6 +198,27 @@ List<PdfWord> fixScannedFigures(List<PdfWord> scanned) {
       if (fixed != t) w = PdfWord(fixed, w.left, w.right, w.top, w.bottom, confidence: 0);
     }
     out.add(w);
+  }
+  // Then "1" "4," "785.28" (letters already read as digits): a grouped
+  // figure split at its commas, in as many pieces as it has groups. Join the
+  // pieces back to front, stepping back after each join. Columns sit far
+  // apart, so only a gap narrower than the text joins two words.
+  for (var i = 0; i + 1 < out.length;) {
+    final w = out[i], after = out[i + 1];
+    if (_groupHead.hasMatch(w.text) && _groupTail.hasMatch(after.text) && after.left - w.right < w.height) {
+      out[i] = PdfWord(
+        _grouped('${w.text}${after.text}'.replaceAll(',', '')),
+        w.left,
+        after.right,
+        w.top < after.top ? w.top : after.top,
+        w.bottom > after.bottom ? w.bottom : after.bottom,
+        confidence: 0,
+      );
+      out.removeAt(i + 1);
+      if (i > 0) i--;
+    } else {
+      i++;
+    }
   }
   return out;
 }

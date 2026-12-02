@@ -34,6 +34,10 @@ get scrambled bytes.
 - Receipt files never sync and never leave the device that added them. Only a small record syncs
   (end-to-end encrypted like every other row): which device holds it, its name, size and type.
   Other devices show "Saved on <device>" instead of opening it.
+- A receipt's file is deleted at once when you remove it on the device that holds it. When the
+  receipt is removed on another device, or its transaction is deleted, the file is kept for 30
+  days in case the transaction comes back (Undo, or a newer edit from another device). A synced
+  record can only name a file by a plain id, so it cannot point outside the receipts folder.
 
 ## Sync
 
@@ -89,9 +93,43 @@ misread figure cannot slip into your books.
   fixed script; the picture is data, never code. tesseract is run without a shell.
 - ML Kit's usage-metrics transport (`TransportBackendDiscovery`) is removed from the Android
   manifest, so it uploads nothing. Recognition runs on the phone either way.
+- A page is read at 300 dpi, or smaller if that would make a side over 4,000 pixels, so a PDF
+  that declares a giant page cannot exhaust memory. A scan over 40 pages is refused.
+- tesseract is run from the system's own install (`/usr/bin`, `/usr/local/bin`, NixOS's system
+  profile) before `PATH`, so a program dropped in a user folder on `PATH` is not run instead.
 - Scans have no "I have checked it" override: unlike a text PDF without balances, a scan imports
   only when every printed figure agrees with the rows. Figures the engine was unsure of, or that
-  Artha corrected (O read for 0, a pound sign read as E), are listed for the user to check.
+  Artha corrected (O read for 0, a pound sign read as E, a figure split at its commas), are
+  listed for the user to check.
+- A scan must print an opening balance and a closing balance. Without them its first rows, or
+  rows it missed at the end, have nothing to be checked against, so it is refused.
+- Any PDF, scanned or not: a row counts as checked only when a printed figure pins it. Opening
+  plus rows against the closing, or both money-in and money-out totals, pin every row. Otherwise
+  consecutive balances pin the rows between them, a printed opening pins the rows before the
+  first balance (an opening worked back from them would "agree" whatever they say), and rows
+  after the last balance are unchecked. The user must confirm unchecked rows before importing; a
+  merged batch is verified only when every statement in it is.
+
+### Shared with Artha (Android)
+
+**What it means for you:** a file another app shares with Artha is read straight into Artha's
+memory for the import screen. It is not copied to storage, and another app cannot use a share to
+change or read Artha's own files.
+
+**Technical detail (`MainActivity.kt`, `lib/modules/finance/ui/share_intake.dart`):**
+
+- Artha's own code receives `SEND` and `SEND_MULTIPLE`; no third-party plugin is involved. The
+  files are read from their `content://` addresses on one background thread, at most 24 files of
+  20 MB each and 50 MB in all, and handed to Dart as bytes. Running out of memory refuses the
+  share, not the app. Malformed shares are ignored, and a share is not delivered again when Artha
+  is reopened from Recents or restored.
+- The sending app's file name is only a label: it is cut to a plain name and never used as a
+  path. This blocks the "Dirty Stream" attack, where a crafted name such as
+  `../shared_prefs/x` makes an app overwrite its own files.
+- `file://` addresses, another user's providers (`0@authority`) and Artha's own providers
+  (looked up by owner, not by name) are refused, so a share cannot make Artha read its private
+  files.
+- The import screen opens behind the app lock like everything else.
 
 ### From Paperless-ngx
 

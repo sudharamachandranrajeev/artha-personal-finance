@@ -210,12 +210,20 @@ List<PdfWord> parseTabWords(String text) => [
 /// tesseract (installed with Artha's Linux package), reading a PGM on
 /// stdin and printing its TSV on stdout.
 class TesseractOcr implements OcrEngine {
+  /// The package manager's tesseract, found before any on PATH: a program
+  /// dropped into a user-writable folder early in PATH is not run instead.
+  static String get program => const [
+    '/usr/bin/tesseract',
+    '/usr/local/bin/tesseract',
+    '/run/current-system/sw/bin/tesseract',
+  ].firstWhere((x) => File(x).existsSync(), orElse: () => 'tesseract');
+
   @override
   Future<List<PdfWord>> read(GrayImage image) async {
     final Process p;
     try {
       // psm 6: one block of text, which keeps statement rows on one line.
-      p = await Process.start('tesseract', ['stdin', 'stdout', '--psm', '6', 'tsv']);
+      p = await Process.start(program, ['stdin', 'stdout', '--psm', '6', 'tsv']);
     } on ProcessException {
       throw OcrUnavailableException(
         'Reading scans needs tesseract. Install it with your package manager '

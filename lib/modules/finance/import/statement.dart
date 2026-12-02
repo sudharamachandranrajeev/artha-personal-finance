@@ -53,6 +53,7 @@ class ParsedStatement {
     this.checks = const [],
     this.problems = const [],
     this.checkpoints = const [],
+    this.uncheckedRows = 0,
   });
 
   /// Oldest first.
@@ -89,8 +90,14 @@ class ParsedStatement {
   /// them as balance checks, so the account tallies across statements.
   final List<BalancePoint> checkpoints;
 
-  /// Every printed figure was checked and agrees.
-  bool get verified => checks.isNotEmpty && problems.isEmpty;
+  /// Rows no printed figure pins down even though others are checked: the
+  /// rows up to the first printed balance when the opening balance was not
+  /// printed (it is worked back from that balance, so they always "agree"),
+  /// or a merged statement that has no checks of its own.
+  final int uncheckedRows;
+
+  /// Every row is pinned by a printed figure, and every figure agrees.
+  bool get verified => checks.isNotEmpty && problems.isEmpty && uncheckedRows == 0;
 
   int get total => lines.fold(0, (s, l) => s + l.amount);
 }

@@ -413,6 +413,35 @@ void main() {
       expect(gap.warnings.single, contains('No statement for 1 Oct 2026 to 31 Oct 2026'));
     });
 
+    test('a merged batch is verified only if every statement in it is checked', () {
+      ParsedStatement one(String from, String to, {required List<String> checks, int unchecked = 0}) =>
+          ParsedStatement(
+            lines: [StatementLine(date: from, amount: -100, payee: 'X', currency: 'GBP')],
+            currency: 'GBP',
+            accountNumber: '12345678',
+            openingDate: from,
+            closingDate: to,
+            checks: checks,
+            uncheckedRows: unchecked,
+          );
+      final checked = one('2026-09-01', '2026-09-30', checks: ['Closing agrees']);
+      expect(
+        mergeStatements([
+          checked,
+          one('2026-09-30', '2026-10-31', checks: ['Closing agrees']),
+        ]).verified,
+        isTrue,
+      );
+      // October prints no figures: September's checks say nothing about it.
+      final blind = mergeStatements([checked, one('2026-09-30', '2026-10-31', checks: [])]);
+      expect((blind.verified, blind.uncheckedRows), (false, 1));
+      final head = mergeStatements([
+        checked,
+        one('2026-09-30', '2026-10-31', checks: ['ok'], unchecked: 1),
+      ]);
+      expect(head.verified, isFalse, reason: 'no closing to meet its worked-back opening');
+    });
+
     test('statements of different accounts are not merged', () async {
       final other = month(
         from: '1 October 2026',

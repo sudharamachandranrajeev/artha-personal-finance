@@ -107,7 +107,11 @@ void main() {
     ]);
     expect(st.problems, isEmpty);
     expect(amounts(st), [-123456, 200000]);
-    expect(st.verified, isTrue);
+    // No opening balance is printed: it is worked back from the first
+    // balance, so the first row is checked by nothing and the user confirms it.
+    expect(st.checks, isNotEmpty);
+    expect(st.uncheckedRows, 1);
+    expect(st.verified, isFalse);
   });
 
   List<List<PdfText>> usd(String d1, String d2, {String ccy = r'$'}) => [

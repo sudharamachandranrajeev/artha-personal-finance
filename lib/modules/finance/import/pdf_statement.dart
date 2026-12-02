@@ -705,13 +705,19 @@ ParsedStatement parsePdfStatement(List<PdfLine> lines, {int scale = 2, DateOrder
         'No opening balance could be read from this scan, so its first rows cannot be checked. '
         'Use the bank\'s PDF, CSV or OFX download instead.',
       );
-    } else if (closing == null && out.last.balance == null) {
+    } else if (closing == null) {
       problems.add(
-        'No closing balance could be read from this scan, so its last rows cannot be checked. '
+        'No closing balance could be read from this scan, so rows it missed at the end would go unnoticed. '
         'Use the bank\'s PDF, CSV or OFX download instead.',
       );
     }
   }
+  // With no printed opening (and no totals to sum every row against), the
+  // rows up to the first printed balance are checked by nothing.
+  final firstBalance = out.indexWhere((l) => l.balance != null);
+  final uncheckedRows = opening == null && (s.totalIn == null || s.totalOut == null) && firstBalance >= 0
+      ? firstBalance + 1
+      : 0;
   final derivedOpening = opening ?? _openingFromBalances(out);
   final start = s.periodStart != null && s.periodStart!.compareTo(out.first.date) <= 0
       ? s.periodStart!
@@ -741,6 +747,7 @@ ParsedStatement parsePdfStatement(List<PdfLine> lines, {int scale = 2, DateOrder
       if (derivedOpening != null) (date: openingDate, balance: derivedOpening),
       if (closingBalance != null) (date: closingDate, balance: closingBalance),
     ],
+    uncheckedRows: uncheckedRows,
   );
 }
 
@@ -826,6 +833,7 @@ ParsedStatement mergeStatements(List<ParsedStatement> statements) {
   final sorted = [...statements]..sort((a, b) => a.lines.first.date.compareTo(b.lines.first.date));
   final checks = <String>[], problems = <String>[], warnings = <String>[];
   final cur = sorted.first.currency ?? 'GBP';
+  var unchecked = 0;
   for (var i = 0; i < sorted.length; i++) {
     final s = sorted[i];
     final label =
@@ -837,27 +845,37 @@ ParsedStatement mergeStatements(List<ParsedStatement> statements) {
       problems.add('$label: $p');
     }
     warnings.addAll(s.warnings);
-    if (i == 0) continue;
-    final prev = sorted[i - 1];
-    if (prev.closingDate!.compareTo(s.openingDate!) > 0) {
-      problems.add(
-        'The statements to ${niceDate(prev.closingDate!)} and from ${niceDate(addDays(s.openingDate!, 1))} overlap',
-      );
-    } else if (prev.closingDate != s.openingDate) {
-      warnings.add(
-        'No statement for ${niceDate(addDays(prev.closingDate!, 1))} to ${niceDate(s.openingDate!)}; '
-        'the account will not tally there until it is imported',
-      );
-    } else if (prev.closingBalance != null && s.openingBalance != null) {
-      prev.closingBalance == s.openingBalance
-          ? checks.add(
-              'Statement for $label opens where the one before closed (${money(s.openingBalance!, cur)})',
-            )
-          : warnings.add(
-              'The statement for $label opens at ${money(s.openingBalance!, cur)}, '
-              'but the one before closed at ${money(prev.closingBalance!, cur)}',
-            );
+    // A statement with nothing to check stays unchecked inside the merge:
+    // another statement's checks say nothing about its rows.
+    if (s.checks.isEmpty && s.problems.isEmpty) unchecked += s.lines.length;
+    var pinnedByPrevious = false;
+    if (i > 0) {
+      final prev = sorted[i - 1];
+      if (prev.closingDate!.compareTo(s.openingDate!) > 0) {
+        problems.add(
+          'The statements to ${niceDate(prev.closingDate!)} and from ${niceDate(addDays(s.openingDate!, 1))} overlap',
+        );
+      } else if (prev.closingDate != s.openingDate) {
+        warnings.add(
+          'No statement for ${niceDate(addDays(prev.closingDate!, 1))} to ${niceDate(s.openingDate!)}; '
+          'the account will not tally there until it is imported',
+        );
+      } else if (prev.closingBalance != null && s.openingBalance != null) {
+        if (prev.closingBalance == s.openingBalance) {
+          checks.add(
+            'Statement for $label opens where the one before closed (${money(s.openingBalance!, cur)})',
+          );
+          // The opening it worked back now meets a printed figure.
+          pinnedByPrevious = prev.problems.isEmpty;
+        } else {
+          warnings.add(
+            'The statement for $label opens at ${money(s.openingBalance!, cur)}, '
+            'but the one before closed at ${money(prev.closingBalance!, cur)}',
+          );
+        }
+      }
     }
+    if (!pinnedByPrevious) unchecked += s.uncheckedRows;
   }
   return ParsedStatement(
     lines: [for (final s in sorted) ...s.lines],
@@ -874,5 +892,6 @@ ParsedStatement mergeStatements(List<ParsedStatement> statements) {
     checks: checks,
     problems: problems,
     checkpoints: [for (final s in sorted) ...s.checkpoints],
+    uncheckedRows: unchecked,
   );
 }

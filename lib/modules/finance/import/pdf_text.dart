@@ -146,8 +146,10 @@ final _amountish = RegExp(r'^[Ef£]?-?[0-9OolI|]*([,.][0-9OolI|]+)*[.,][0-9Oo]{2
 
 /// The leading thousands of a figure that recognition split off at its
 /// comma ("25," "165.34" or "1" ",887.74"), sometimes losing it ("21" "779.04").
+/// The tail must be a whole group ("165.34") or grouped itself ("4,785.28"):
+/// "12" next to "5.00" stays two words.
 final _groupHead = RegExp(r'^[0-9]{1,3},?$');
-final _groupTail = RegExp(r'^,?[0-9]{1,3}(,[0-9]{3})*\.[0-9]{2}$');
+final _groupTail = RegExp(r'^(,?[0-9]{3}|[0-9]{1,3}(,[0-9]{3})+)\.[0-9]{2}$');
 
 /// "14785.28" -> "14,785.28".
 String _grouped(String plain) {

@@ -185,9 +185,15 @@ class ReceiptStore {
       } on ReceiptException {
         continue;
       }
-      if (await file.exists()) {
-        await file.delete();
-        n++;
+      // One file that cannot go (in use, say) waits for the next start-up;
+      // the rest still go.
+      try {
+        if (await file.exists()) {
+          await file.delete();
+          n++;
+        }
+      } on FileSystemException {
+        continue;
       }
     }
     return n;

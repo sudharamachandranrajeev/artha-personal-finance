@@ -112,6 +112,7 @@ void main() {
     // Words a column apart are separate: a description ending in a number
     // and a figure, or a figure and the balance.
     expect(fix([w('TAX', 0), w('1', 40), w('785.28', 300)]), 'TAX 1 785.28');
+    expect(fix([w('12', 0), w('5.00', 6)]), '12 5.00', reason: 'not a split group');
     expect(fix([w('71.43', 0), w('785.28', 200)]), '71.43 785.28');
   });
 
@@ -141,8 +142,18 @@ void main() {
     final st = parsePdfStatement(asScan(await readPdfLines(buildPdf([noStart]))));
     expect(st.problems, contains(startsWith('No opening balance could be read')));
     expect(st.verified, isFalse);
-    // The same layout as a text PDF stays importable: its figures are exact.
+    // As a text PDF the money-in and money-out totals still check every row.
     expect(parsePdfStatement(await readPdfLines(buildPdf([noStart]))).verified, isTrue);
+    // Without them only a worked-back opening "checks" the first row, so the
+    // user confirms it.
+    final bare = [...noStart]..removeWhere((t) => t.y == 126 || t.y == 140);
+    final text = parsePdfStatement(await readPdfLines(buildPdf([bare])));
+    expect(text.problems, isEmpty);
+    expect((text.uncheckedRows, text.verified), (1, false));
+    // A scan must also print its closing balance.
+    final noEnd = [...page]..removeWhere((t) => t.y == 154);
+    final scanNoEnd = parsePdfStatement(asScan(await readPdfLines(buildPdf([noEnd]))));
+    expect(scanNoEnd.problems, contains(startsWith('No closing balance could be read')));
   });
 
   Future<(ParsedStatement, ParsedStatement)> scanAndRead({required bool pound}) async {

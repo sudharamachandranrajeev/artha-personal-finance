@@ -101,8 +101,12 @@ misread figure cannot slip into your books.
   only when every printed figure agrees with the rows. Figures the engine was unsure of, or that
   Artha corrected (O read for 0, a pound sign read as E, a figure split at its commas), are
   listed for the user to check.
-- A scan must print an opening balance and a closing balance (or a balance on its last row).
-  Without them its first or last rows have nothing to be checked against, so it is refused.
+- A scan must print an opening balance and a closing balance. Without them its first rows, or
+  rows it missed at the end, have nothing to be checked against, so it is refused.
+- Any PDF, scanned or not: when no opening balance is printed, the first rows are "checked" only
+  against an opening worked back from them, so they count as unchecked (unless money-in and
+  money-out totals cover them). The user must confirm those rows before importing; a merged
+  batch is verified only when every statement in it is.
 
 ### Shared with Artha (Android)
 
@@ -113,13 +117,16 @@ change or read Artha's own files.
 **Technical detail (`MainActivity.kt`, `lib/modules/finance/ui/share_intake.dart`):**
 
 - Artha's own code receives `SEND` and `SEND_MULTIPLE`; no third-party plugin is involved. The
-  files are read from their `content://` addresses on a background thread, at most 24 files of
-  20 MB each, and handed to Dart as bytes.
+  files are read from their `content://` addresses on one background thread, at most 24 files of
+  20 MB each and 50 MB in all, and handed to Dart as bytes. Running out of memory refuses the
+  share, not the app. Malformed shares are ignored, and a share is not delivered again when Artha
+  is reopened from Recents or restored.
 - The sending app's file name is only a label: it is cut to a plain name and never used as a
   path. This blocks the "Dirty Stream" attack, where a crafted name such as
   `../shared_prefs/x` makes an app overwrite its own files.
-- `file://` addresses and Artha's own content providers are refused, so a share cannot make
-  Artha read its private files.
+- `file://` addresses, another user's providers (`0@authority`) and Artha's own providers
+  (looked up by owner, not by name) are refused, so a share cannot make Artha read its private
+  files.
 - The import screen opens behind the app lock like everything else.
 
 ### From Paperless-ngx

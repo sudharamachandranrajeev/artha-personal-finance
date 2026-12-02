@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.23
 
 - **Security**: "Share to Artha" is now handled by Artha's own Android code. Shared files are read
   into memory only, and a sending app can no longer use a crafted file name to overwrite Artha's

@@ -696,6 +696,22 @@ ParsedStatement parsePdfStatement(List<PdfLine> lines, {int scale = 2, DateOrder
   if (unsignedAt.isNotEmpty) {
     problems.add('${unsignedAt.length} amount(s) have no sign and no balance to settle it');
   }
+  // A scan must have every row between two printed figures: a misread on a
+  // row before the first printed balance would otherwise move the opening
+  // balance worked out from it, and still "agree".
+  if (lines.any((l) => l.scanned)) {
+    if (opening == null) {
+      problems.add(
+        'No opening balance could be read from this scan, so its first rows cannot be checked. '
+        'Use the bank\'s PDF, CSV or OFX download instead.',
+      );
+    } else if (closing == null && out.last.balance == null) {
+      problems.add(
+        'No closing balance could be read from this scan, so its last rows cannot be checked. '
+        'Use the bank\'s PDF, CSV or OFX download instead.',
+      );
+    }
+  }
   final derivedOpening = opening ?? _openingFromBalances(out);
   final start = s.periodStart != null && s.periodStart!.compareTo(out.first.date) <= 0
       ? s.periodStart!

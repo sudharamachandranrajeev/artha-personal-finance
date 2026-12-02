@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:brahma_core/brahma_core.dart';
 import 'package:cryptography/cryptography.dart';
@@ -57,7 +58,18 @@ class ReceiptStore {
 
   Future<Directory> _folder() async => (await _where()).create(recursive: true);
 
-  Future<File> _file(String id) async => File(p.join((await _folder()).path, '$id.bin'));
+  /// Receipt ids are made here (newId), but rows also arrive by sync: only
+  /// a plain id may name a file, so no row can point outside the folder.
+  static final _safeId = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
+
+  Future<File> _file(String id) async {
+    if (!_safeId.hasMatch(id)) throw ReceiptException('That receipt record is damaged');
+    return File(p.join((await _folder()).path, '$id.bin'));
+  }
+
+  /// How long a removed receipt's file is kept: an entry brought back (Undo,
+  /// a newer edit from another device winning) finds its receipt still there.
+  static const keepRemoved = Duration(days: 30);
 
   /// True when this device holds the file.
   bool here(ReceiptRow r) => r.deviceId == store.deviceId;
@@ -141,22 +153,38 @@ class ReceiptStore {
     }
   }
 
-  /// Deletes this device's files whose receipt was removed (here or on
-  /// another device) or whose entry was deleted. Only files the books say
-  /// are gone: a file with no row (say, the books were restored from a
-  /// backup) is kept. Run at start-up; returns how many went.
-  Future<int> sweep() async {
+  /// Deletes this device's files whose receipt was removed on another
+  /// device, or whose entry was deleted, over [keepRemoved] ago. Only files
+  /// the books say are gone: a file with no row (say, the books were
+  /// restored from a backup), or whose entry has not arrived, is kept. Run
+  /// at start-up; returns how many went.
+  Future<int> sweep({DateTime? now}) async {
     final gone = await _db
         .customSelect(
-          'SELECT r.id FROM receipts r LEFT JOIN entries e ON e.id = r.entry_id '
-          'WHERE r.device_id = ? AND (r.deleted = 1 OR e.id IS NULL OR e.deleted = 1)',
+          'SELECT r.id, r.deleted AS rd, r.hlc AS rh, e.deleted AS ed, e.hlc AS eh '
+          'FROM receipts r LEFT JOIN entries e ON e.id = r.entry_id '
+          'WHERE r.device_id = ? AND (r.deleted = 1 OR e.deleted = 1)',
           variables: [Variable(store.deviceId)],
         )
         .get();
     if (gone.isEmpty) return 0;
+    final cutoff = (now ?? DateTime.now()).subtract(keepRemoved).millisecondsSinceEpoch;
+    // A stamp starts with its wall-clock milliseconds; the later of the
+    // receipt's and the entry's removal counts.
+    int stamp(String? hlc) => int.tryParse((hlc ?? '').split('-').first) ?? 0;
     var n = 0;
     for (final row in gone) {
-      final file = await _file(row.read<String>('id'));
+      final at = [
+        if (row.read<bool>('rd')) stamp(row.read<String>('rh')),
+        if (row.read<bool?>('ed') ?? false) stamp(row.read<String?>('eh')),
+      ].fold(0, max);
+      if (at == 0 || at > cutoff) continue;
+      final File file;
+      try {
+        file = await _file(row.read<String>('id'));
+      } on ReceiptException {
+        continue;
+      }
       if (await file.exists()) {
         await file.delete();
         n++;

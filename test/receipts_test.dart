@@ -88,6 +88,13 @@ void main() {
     expect(dir.listSync(), isEmpty);
   });
 
+  test('a synced record cannot name a file outside the receipts folder', () async {
+    final a = await receipts.attach(entry, 'a.jpg', photo);
+    final bad = a.copyWith(id: '../../outside');
+    expect(() => receipts.open(bad), throwsA(isA<ReceiptException>()));
+    expect(() => receipts.remove(bad), throwsA(isA<ReceiptException>()));
+  });
+
   test('remove and sweep delete the files', () async {
     final a = await receipts.attach(entry, 'a.jpg', photo);
     final b = await receipts.attach(entry, 'b.jpg', photo);
@@ -97,7 +104,9 @@ void main() {
     // The entry is deleted on another device: its receipt file goes at the next sweep.
     await ledger.deleteEntry(entry);
     final stray = File('${dir.path}/restored-from-backup.bin')..writeAsBytesSync([1, 2, 3]);
-    expect(await receipts.sweep(), 1);
+    expect(await receipts.sweep(), 0, reason: 'kept a while, in case the entry comes back');
+    expect(File('${dir.path}/${b.id}.bin').existsSync(), isTrue);
+    expect(await receipts.sweep(now: DateTime.now().add(const Duration(days: 31))), 1);
     expect(File('${dir.path}/${b.id}.bin').existsSync(), isFalse);
     expect(stray.existsSync(), isTrue, reason: 'a file the books do not mention is never deleted');
   });

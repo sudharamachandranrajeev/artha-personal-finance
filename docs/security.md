@@ -103,10 +103,12 @@ misread figure cannot slip into your books.
   listed for the user to check.
 - A scan must print an opening balance and a closing balance. Without them its first rows, or
   rows it missed at the end, have nothing to be checked against, so it is refused.
-- Any PDF, scanned or not: when no opening balance is printed, the first rows are "checked" only
-  against an opening worked back from them, so they count as unchecked (unless money-in and
-  money-out totals cover them). The user must confirm those rows before importing; a merged
-  batch is verified only when every statement in it is.
+- Any PDF, scanned or not: a row counts as checked only when a printed figure pins it. Opening
+  plus rows against the closing, or both money-in and money-out totals, pin every row. Otherwise
+  consecutive balances pin the rows between them, a printed opening pins the rows before the
+  first balance (an opening worked back from them would "agree" whatever they say), and rows
+  after the last balance are unchecked. The user must confirm unchecked rows before importing; a
+  merged batch is verified only when every statement in it is.
 
 ### Shared with Artha (Android)
 

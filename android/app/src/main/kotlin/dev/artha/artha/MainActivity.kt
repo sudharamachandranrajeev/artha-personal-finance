@@ -67,7 +67,14 @@ class MainActivity : FlutterFragmentActivity() {
                         // Even running out of memory refuses the share, not the app.
                         listOf(mapOf("name" to "Shared files", "error" to "too big"))
                     }
-                    runOnUiThread { result.success(files) }
+                    runOnUiThread {
+                        // Encoding tens of MB for Dart needs memory too.
+                        try {
+                            result.success(files)
+                        } catch (e: Throwable) {
+                            result.success(listOf(mapOf("name" to "Shared files", "error" to "too big")))
+                        }
+                    }
                 }
             }
         }

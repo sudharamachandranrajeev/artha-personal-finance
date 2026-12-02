@@ -9,8 +9,9 @@
 - **Security**: a scan must print an opening and a closing balance to import, so a misread first
   row cannot shift a worked-out opening balance and still pass. Giant PDF pages are read at a
   capped size, scans over 40 pages are refused, and tesseract runs from the system install first.
-- Any PDF without a printed opening balance: the rows before its first balance are now named as
-  unchecked, and you confirm them before importing. Several statements imported together count
+- Any PDF: rows no printed balance or total checks (before the first balance when no opening is
+  printed, or after the last one when no closing is) are now named as unchecked, and you confirm
+  them before importing. Several statements imported together count
   as checked only when each one is.
 - Receipts: a deleted transaction's receipt file is kept 30 days, so Undo or a newer edit from
   another device brings it back intact. Receipt records from sync can only name files inside the

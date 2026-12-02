@@ -131,6 +131,28 @@ void main() {
     expect(unsureLines(shaky), ['Page 1: "9S7.50"']);
   });
 
+  test('rows no printed figure pins down are named, in any PDF', () async {
+    final page = statement().single;
+    Future<ParsedStatement> without(bool Function(PdfText) drop) async => parsePdfStatement(
+      await readPdfLines(
+        buildPdf([
+          [...page]..removeWhere(drop),
+        ]),
+      ),
+    );
+    bool totals(PdfText t) => t.y == 126 || t.y == 140;
+    bool end(PdfText t) => t.y == 154;
+    // Opening printed, a balance on every row: all pinned without totals or closing.
+    final balanced = await without((t) => totals(t) || end(t));
+    expect((balanced.uncheckedRows, balanced.verified), (0, true));
+    // The last row has no balance and nothing closes the statement: it is unchecked.
+    final tail = await without((t) => totals(t) || end(t) || (t.y == 244 && t.x > 500));
+    expect((tail.uncheckedRows, tail.verified), (1, false));
+    // No balance column, only money-in totalled: every row is unchecked.
+    final oneTotal = await without((t) => t.y == 140 || end(t) || t.y == 112 || (t.y >= 190 && t.x > 500));
+    expect((oneTotal.uncheckedRows, oneTotal.verified), (3, false));
+  });
+
   test('a scan must print an opening and a closing balance to import', () async {
     List<PdfLine> asScan(List<PdfLine> ls) => [for (final l in ls) PdfLine(l.page, l.words, scanned: true)];
     final page = statement().single;

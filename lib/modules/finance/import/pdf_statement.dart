@@ -712,12 +712,20 @@ ParsedStatement parsePdfStatement(List<PdfLine> lines, {int scale = 2, DateOrder
       );
     }
   }
-  // With no printed opening (and no totals to sum every row against), the
-  // rows up to the first printed balance are checked by nothing.
+  // Rows no printed figure pins down. Opening plus rows against the closing,
+  // or both totals, pin every row; otherwise consecutive printed balances
+  // pin the rows between them, the printed opening pins the rows up to the
+  // first balance (a worked-back one "agrees" whatever they say), and
+  // nothing pins the rows after the last balance.
   final firstBalance = out.indexWhere((l) => l.balance != null);
-  final uncheckedRows = opening == null && (s.totalIn == null || s.totalOut == null) && firstBalance >= 0
-      ? firstBalance + 1
-      : 0;
+  final lastBalance = out.lastIndexWhere((l) => l.balance != null);
+  final allPinned = (opening != null && closing != null) || (s.totalIn != null && s.totalOut != null);
+  final uncheckedHead = allPinned || firstBalance < 0 || opening != null ? 0 : firstBalance + 1;
+  final uncheckedRows = allPinned
+      ? 0
+      : firstBalance < 0
+      ? out.length
+      : uncheckedHead + (out.length - 1 - lastBalance);
   final derivedOpening = opening ?? _openingFromBalances(out);
   final start = s.periodStart != null && s.periodStart!.compareTo(out.first.date) <= 0
       ? s.periodStart!
@@ -748,6 +756,7 @@ ParsedStatement parsePdfStatement(List<PdfLine> lines, {int scale = 2, DateOrder
       if (closingBalance != null) (date: closingDate, balance: closingBalance),
     ],
     uncheckedRows: uncheckedRows,
+    uncheckedHead: uncheckedHead,
   );
 }
 
@@ -847,7 +856,6 @@ ParsedStatement mergeStatements(List<ParsedStatement> statements) {
     warnings.addAll(s.warnings);
     // A statement with nothing to check stays unchecked inside the merge:
     // another statement's checks say nothing about its rows.
-    if (s.checks.isEmpty && s.problems.isEmpty) unchecked += s.lines.length;
     var pinnedByPrevious = false;
     if (i > 0) {
       final prev = sorted[i - 1];
@@ -875,7 +883,13 @@ ParsedStatement mergeStatements(List<ParsedStatement> statements) {
         }
       }
     }
-    if (!pinnedByPrevious) unchecked += s.uncheckedRows;
+    // A statement with no checks of its own (any format) is unchecked
+    // whole: another statement's checks say nothing about its rows.
+    unchecked += s.checks.isEmpty && s.problems.isEmpty
+        ? s.lines.length
+        : pinnedByPrevious
+        ? s.uncheckedRows - s.uncheckedHead
+        : s.uncheckedRows;
   }
   return ParsedStatement(
     lines: [for (final s in sorted) ...s.lines],

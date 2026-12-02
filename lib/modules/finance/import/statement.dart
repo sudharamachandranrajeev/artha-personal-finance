@@ -54,6 +54,7 @@ class ParsedStatement {
     this.problems = const [],
     this.checkpoints = const [],
     this.uncheckedRows = 0,
+    this.uncheckedHead = 0,
   });
 
   /// Oldest first.
@@ -95,6 +96,10 @@ class ParsedStatement {
   /// printed (it is worked back from that balance, so they always "agree"),
   /// or a merged statement that has no checks of its own.
   final int uncheckedRows;
+
+  /// Of [uncheckedRows], those before the first printed balance: a merge
+  /// pins them when the worked-back opening meets the previous closing.
+  final int uncheckedHead;
 
   /// Every row is pinned by a printed figure, and every figure agrees.
   bool get verified => checks.isNotEmpty && problems.isEmpty && uncheckedRows == 0;
